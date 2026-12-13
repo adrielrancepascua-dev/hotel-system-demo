@@ -9,17 +9,20 @@ import {
 } from "react";
 import Link from "next/link";
 
+import {
+  hasDiscount,
+  PaymentMethodFields,
+  SeniorPwdDiscountForm,
+} from "@/components/BillTools";
 import { CheckInModal } from "@/components/CheckInModal";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
-import {
-  paymentMethodLabels,
-  requestTypeLabels,
-  roomStatusStyles,
-} from "@/lib/constants";
-import { formatMoney } from "@/lib/demo";
+import { requestTypeLabels, roomStatusStyles } from "@/lib/constants";
+import { formatMoney, localIsoDate } from "@/lib/demo";
 import {
   folioBalance,
+  formatMinutesLeft,
+  minutesLeft,
   getActiveReservation,
   getBookedReservation,
   getFolioForReservation,
@@ -34,19 +37,25 @@ const summaryOrder: Array<{ key: RoomStatus; filter: DeskFilter }> = [
   { key: "ready", filter: "sell" },
   { key: "occupied", filter: "inhouse" },
   { key: "needs_cleaning", filter: "dirty" },
-  { key: "cleaning", filter: "dirty" },
   { key: "maintenance", filter: "ooo" },
 ];
 
 const quickCharges: Array<[string, number]> = [
+  ["Extra person", 500],
+  ["Extra bed", 600],
   ["Extra towels", 150],
   ["Late checkout", 500],
-  ["Minibar", 250],
   ["Laundry", 300],
 ];
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+/** Re-render every 30s so short-time countdowns stay current. */
+function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
 }
 
 export function UnifiedOpsBoard() {
@@ -61,6 +70,7 @@ export function UnifiedOpsBoard() {
     completeRequest,
     activateBookedReservation,
     cancelReservation,
+    extendShortStay,
   } = useDemoStore();
   const { notify } = useToast();
 
@@ -71,6 +81,8 @@ export function UnifiedOpsBoard() {
   const [checkoutStep, setCheckoutStep] = useState<"idle" | "pay">("idle");
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<PaymentMethod>("gcash");
+  const [payRef, setPayRef] = useState("");
+  const [showDiscount, setShowDiscount] = useState(false);
   const [chargeDesc, setChargeDesc] = useState("Extra towels");
   const [chargeAmount, setChargeAmount] = useState(150);
   const [showCharge, setShowCharge] = useState(false);
@@ -86,7 +98,8 @@ export function UnifiedOpsBoard() {
     return () => window.cancelAnimationFrame(id);
   }, [selectedRoomId]);
 
-  const today = todayIso();
+  const today = localIsoDate();
+  const now = useNow();
 
   const stats = useMemo(() => {
     return state.rooms.reduce<Record<RoomStatus, number>>(
@@ -94,7 +107,7 @@ export function UnifiedOpsBoard() {
         acc[room.status] += 1;
         return acc;
       },
-      { occupied: 0, needs_cleaning: 0, cleaning: 0, ready: 0, maintenance: 0 },
+      { occupied: 0, needs_cleaning: 0, ready: 0, maintenance: 0 },
     );
   }, [state.rooms]);
 
@@ -110,7 +123,7 @@ export function UnifiedOpsBoard() {
             : filter === "inhouse"
               ? room.status === "occupied"
               : filter === "dirty"
-                ? room.status === "needs_cleaning" || room.status === "cleaning"
+                ? room.status === "needs_cleaning"
                 : room.status === "maintenance";
 
       if (!matchesFilter) return false;
@@ -161,9 +174,11 @@ export function UnifiedOpsBoard() {
       .filter((row) => row.balance > 0 && row.reservation?.status === "checked_in");
   }, [state.folios, state.charges, state.payments, state.reservations]);
 
-  const dirtyRooms = state.rooms.filter(
-    (r) => r.status === "needs_cleaning" || r.status === "cleaning",
-  );
+  const dirtyRooms = state.rooms.filter((r) => r.status === "needs_cleaning");
+  const shortStayLeft =
+    activeReservation?.status === "checked_in" && activeReservation.check_out_at
+      ? minutesLeft(activeReservation.check_out_at, now)
+      : null;
   const pendingRequests = state.requests.filter((r) => r.status === "pending");
 
   function clearRoomPanel() {
@@ -171,6 +186,7 @@ export function UnifiedOpsBoard() {
     setCheckoutStep("idle");
     setShowCharge(false);
     setShowCheckIn(false);
+    setShowDiscount(false);
     window.setTimeout(() => {
       setSelectedRoomId(null);
       setIsPanelClosing(false);
@@ -201,17 +217,32 @@ export function UnifiedOpsBoard() {
   function finishCheckout(closeTheBill: boolean) {
     if (!selectedRoom) return;
     const roomNumber = selectedRoom.room_number;
+    const deposit = activeReservation?.deposit ?? 0;
     checkOutGuest(selectedRoom.id, closeTheBill);
     setShowCharge(false);
-    notify(`Room ${roomNumber} checked out. It is now Dirty. Tell housekeeping.`);
+    notify(
+      deposit > 0
+        ? `Room ${roomNumber} checked out. Return the ${formatMoney(deposit)} key deposit, then tell housekeeping.`
+        : `Room ${roomNumber} checked out. It is now Dirty. Tell housekeeping.`,
+    );
     clearRoomPanel();
   }
 
+  /**
+   * Paying less than the balance records a part-payment and stays on this
+   * step, so "₱1,000 cash + the rest via GCash" is just two taps.
+   */
   function handleTakePaymentThenCheckout() {
     if (!selectedRoom || !activeFolio) return;
-    const amount = payAmount > 0 ? payAmount : balance;
-    if (amount > 0) {
-      addPayment(activeFolio.id, amount, payMethod);
+    const amount = Math.min(payAmount > 0 ? payAmount : balance, balance);
+    if (amount <= 0) return;
+    addPayment(activeFolio.id, amount, payMethod, payRef);
+    setPayRef("");
+    if (amount < balance) {
+      const remaining = balance - amount;
+      setPayAmount(remaining);
+      notify(`${formatMoney(amount)} received. ${formatMoney(remaining)} still due.`);
+      return;
     }
     closeFolio(activeFolio.id);
     finishCheckout(true);
@@ -354,7 +385,7 @@ export function UnifiedOpsBoard() {
       </div>
 
       <div
-        className={`grid grid-cols-5 gap-1.5 sm:gap-3 ${roomSelected ? "hidden lg:grid" : ""}`}
+        className={`grid grid-cols-4 gap-1.5 sm:gap-3 ${roomSelected ? "hidden lg:grid" : ""}`}
       >
         {summaryOrder.map(({ key, filter: chipFilter }) => {
           const theme = roomStatusStyles[key];
@@ -421,9 +452,31 @@ export function UnifiedOpsBoard() {
                 <div className="mt-3 rounded-lg bg-cream px-3 py-2 text-sm">
                   <p className="font-semibold text-navy">{activeReservation.guest_name}</p>
                   <p className="truncate text-muted">
-                    Leaves {activeReservation.check_out_date}
+                    {shortStayLeft !== null && activeReservation.check_out_at ? (
+                      <span className={shortStayLeft < 0 ? "font-semibold text-rose-600 dark:text-rose-400" : shortStayLeft <= 30 ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>
+                        Short time · out{" "}
+                        {new Date(activeReservation.check_out_at).toLocaleTimeString("en-PH", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}{" "}
+                        ({formatMinutesLeft(shortStayLeft)})
+                      </span>
+                    ) : (
+                      <>Leaves {activeReservation.check_out_date}</>
+                    )}
                     {activeReservation.phone ? ` · ${activeReservation.phone}` : ""}
                   </p>
+                  {(activeReservation.id_type || (activeReservation.deposit ?? 0) > 0) && (
+                    <p className="truncate text-xs text-muted">
+                      {activeReservation.id_type
+                        ? `${activeReservation.id_type}${activeReservation.id_number ? ` ···${activeReservation.id_number}` : ""}`
+                        : ""}
+                      {activeReservation.id_type && (activeReservation.deposit ?? 0) > 0 ? " · " : ""}
+                      {(activeReservation.deposit ?? 0) > 0
+                        ? `${formatMoney(activeReservation.deposit ?? 0)} deposit held`
+                        : ""}
+                    </p>
+                  )}
                   {activeFolio && (
                     <p className="mt-1 font-medium text-navy">
                       Amount due {formatMoney(balance)}
@@ -513,12 +566,28 @@ export function UnifiedOpsBoard() {
                       className="staff-mode-action staff-mode-action-primary"
                       onClick={() => {
                         setPayAmount(balance);
+                        setPayRef("");
+                        setShowDiscount(false);
                         setCheckoutStep("pay");
                       }}
                     >
                       Check out
                       {balance > 0 ? ` · collect ${formatMoney(balance)}` : ""}
                     </button>
+                    {shortStayLeft !== null && activeReservation && selectedType && (
+                      <button
+                        type="button"
+                        className="staff-mode-action staff-mode-action-secondary"
+                        onClick={() => {
+                          extendShortStay(activeReservation.id, 1);
+                          notify(
+                            `Room ${selectedRoom.room_number} +1 hour · ${formatMoney(selectedType.extra_hour_rate)} added`,
+                          );
+                        }}
+                      >
+                        +1 hour · {formatMoney(selectedType.extra_hour_rate)}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="staff-mode-action staff-mode-action-secondary"
@@ -542,8 +611,7 @@ export function UnifiedOpsBoard() {
                   </>
                 )}
 
-                {(selectedRoom.status === "needs_cleaning" ||
-                  selectedRoom.status === "cleaning") && (
+                {selectedRoom.status === "needs_cleaning" && (
                   <>
                     <p className="rounded-lg border border-amber-300/50 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
                       Call or text housekeeping. When they say it&apos;s finished, tap
@@ -562,21 +630,6 @@ export function UnifiedOpsBoard() {
                     >
                       Ready to sell
                     </button>
-                    {selectedRoom.status === "needs_cleaning" && (
-                      <button
-                        type="button"
-                        className="staff-mode-action staff-mode-action-secondary"
-                        onClick={() =>
-                          changeRoomStatus(
-                            selectedRoom.id,
-                            "cleaning",
-                            `Room ${selectedRoom.room_number} is being cleaned`,
-                          )
-                        }
-                      >
-                        Cleaning now
-                      </button>
-                    )}
                     <button
                       type="button"
                       className="staff-mode-action staff-mode-action-secondary"
@@ -698,6 +751,37 @@ export function UnifiedOpsBoard() {
                   <p className="font-display text-2xl font-semibold text-navy">
                     {formatMoney(balance)} due
                   </p>
+                  {(activeReservation?.deposit ?? 0) > 0 && (
+                    <p className="rounded-lg border border-gold/40 px-3 py-2 text-sm text-navy">
+                      Return {formatMoney(activeReservation?.deposit ?? 0)} key deposit
+                      after you get the key back.
+                    </p>
+                  )}
+                  {showDiscount ? (
+                    <SeniorPwdDiscountForm
+                      idPrefix="desk-discount"
+                      charges={folioCharges}
+                      defaultGuests={selectedType?.capacity ?? 2}
+                      onCancel={() => setShowDiscount(false)}
+                      onApply={(amount, description) => {
+                        addCharge(activeFolio.id, description, -amount, "discount");
+                        setPayAmount(Math.max(0, balance - amount));
+                        setShowDiscount(false);
+                        notify(`Discount applied · −${formatMoney(amount)}`);
+                      }}
+                    />
+                  ) : (
+                    balance > 0 &&
+                    !hasDiscount(folioCharges) && (
+                      <button
+                        type="button"
+                        className="text-sm font-semibold text-gold underline-offset-2 hover:underline"
+                        onClick={() => setShowDiscount(true)}
+                      >
+                        Senior citizen or PWD? Apply discount
+                      </button>
+                    )
+                  )}
                   {balance > 0 ? (
                     <>
                       <label className="sr-only" htmlFor="pay-amount">
@@ -713,27 +797,21 @@ export function UnifiedOpsBoard() {
                         className="hotel-input"
                         placeholder="Amount received"
                       />
-                      <label className="sr-only" htmlFor="pay-method">
-                        Payment method
-                      </label>
-                      <select
-                        id="pay-method"
-                        value={payMethod}
-                        onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                        className="hotel-input"
-                      >
-                        {(Object.keys(paymentMethodLabels) as PaymentMethod[]).map((m) => (
-                          <option key={m} value={m}>
-                            {paymentMethodLabels[m]}
-                          </option>
-                        ))}
-                      </select>
+                      <PaymentMethodFields
+                        idPrefix="desk-pay"
+                        method={payMethod}
+                        onMethod={setPayMethod}
+                        reference={payRef}
+                        onReference={setPayRef}
+                      />
                       <button
                         type="button"
                         className="staff-mode-action staff-mode-action-primary"
                         onClick={handleTakePaymentThenCheckout}
                       >
-                        Take payment & check out
+                        {payAmount > 0 && payAmount < balance
+                          ? `Take ${formatMoney(payAmount)} now, rest after`
+                          : "Take payment & check out"}
                       </button>
                     </>
                   ) : (
@@ -841,6 +919,10 @@ export function UnifiedOpsBoard() {
               const due = folio
                 ? folioBalance(folio.id, state.charges, state.payments)
                 : 0;
+              const left =
+                reservation?.status === "checked_in" && reservation.check_out_at
+                  ? minutesLeft(reservation.check_out_at, now)
+                  : null;
 
               return (
                 <button
@@ -881,6 +963,19 @@ export function UnifiedOpsBoard() {
                   >
                     {held ? "Saved" : theme.shortLabel}
                   </span>
+                  {left !== null && (
+                    <p
+                      className={`mt-1 truncate text-[0.6875rem] font-semibold sm:text-xs ${
+                        left < 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : left <= 30
+                            ? "text-amber-700 dark:text-amber-300"
+                            : "text-muted"
+                      }`}
+                    >
+                      ⏱ {formatMinutesLeft(left)}
+                    </p>
+                  )}
                   <p className="mt-1.5 truncate text-[0.6875rem] text-muted sm:mt-2 sm:text-xs">
                     {reservation
                       ? `${held ? "For " : ""}${reservation.guest_name}${due > 0 ? ` · ${formatMoney(due)}` : ""}`
@@ -900,6 +995,7 @@ export function UnifiedOpsBoard() {
           roomId={selectedRoom.id}
           roomNumber={selectedRoom.room_number}
           defaultRate={selectedType.base_rate}
+          shortRates={selectedType.short_rates}
           onClose={() => setShowCheckIn(false)}
           onSuccess={() => {
             notify(`Checked in · Room ${selectedRoom.room_number}`);

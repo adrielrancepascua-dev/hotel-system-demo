@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { BellIcon, BroomIcon, ClockIcon, DoorIcon, HotelIcon, TowelIcon, UtensilsIcon } from "@/components/icons";
-import { paymentMethodLabels, requestTypeLabels } from "@/lib/constants";
+import { HOTEL, paymentMethodLabels, requestTypeLabels } from "@/lib/constants";
 import { formatMoney } from "@/lib/demo";
 import {
   folioBalance,
@@ -14,20 +14,43 @@ import {
 import { useDemoStore } from "@/lib/store/DemoStore";
 import type { RequestType } from "@/lib/types";
 
-const requestButtons = [
-  { type: "towels" as const, label: "Extra towels", Icon: TowelIcon },
-  { type: "housekeeping" as const, label: "Room tidy-up", Icon: BroomIcon },
-  { type: "late_checkout" as const, label: "Late checkout", Icon: ClockIcon },
-  { type: "food" as const, label: "Order food", Icon: UtensilsIcon },
-  { type: "digital_checkout" as const, label: "Request checkout", Icon: DoorIcon },
+/**
+ * Towels and tidy-up go out in one tap. The rest need a detail (what time,
+ * what food), so they open a short note with ready-made answers.
+ */
+const requestButtons: Array<{
+  type: RequestType;
+  label: string;
+  Icon: typeof TowelIcon;
+  oneTap?: boolean;
+  suggestions?: string[];
+}> = [
+  { type: "towels", label: "Extra towels", Icon: TowelIcon, oneTap: true },
+  { type: "housekeeping", label: "Room tidy-up", Icon: BroomIcon, oneTap: true },
+  {
+    type: "late_checkout",
+    label: "Late checkout",
+    Icon: ClockIcon,
+    suggestions: ["Until 1:00 PM", "Until 2:00 PM", "Until 3:00 PM"],
+  },
+  { type: "food", label: "Order food", Icon: UtensilsIcon },
+  {
+    type: "digital_checkout",
+    label: "Request checkout",
+    Icon: DoorIcon,
+    suggestions: ["Leaving now", "In 30 minutes", "Please prepare my bill"],
+  },
 ];
 
-const hotelServices = [
-  { label: "Swimming pool", hours: "6:00 AM – 10:00 PM" },
-  { label: "NAIA airport shuttle", hours: "On request" },
-  { label: "Breakfast buffet", hours: "6:30 AM – 10:00 AM" },
-  { label: "Laundry / dry clean", hours: "Pickup before 8:00 PM" },
-];
+function messengerLink(text: string): string | null {
+  if (!HOTEL.messengerPage) return null;
+  return `https://m.me/${HOTEL.messengerPage}?text=${encodeURIComponent(text)}`;
+}
+
+function viberLink(text: string): string | null {
+  if (!HOTEL.viberNumber) return null;
+  return `viber://chat?number=${encodeURIComponent(HOTEL.viberNumber)}&draft=${encodeURIComponent(text)}`;
+}
 
 export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
   const { state, hydrated, createRequest } = useDemoStore();
@@ -35,10 +58,8 @@ export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
   const [workingType, setWorkingType] = useState<RequestType | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [showBill, setShowBill] = useState(false);
   const [selectedType, setSelectedType] = useState<RequestType | null>(null);
-  const [showServices, setShowServices] = useState(false);
 
   const room = state.rooms.find((r) => r.room_number === roomNumber);
   const reservation = room
@@ -70,22 +91,6 @@ export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
     return () => window.clearTimeout(t);
   }, [message]);
 
-  function handlePhotoChange(file: File | null) {
-    if (!file) {
-      setPhotoUrl(null);
-      return;
-    }
-    if (file.size > 800_000) {
-      setMessage("Photo too large. Please pick a smaller picture.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPhotoUrl(typeof reader.result === "string" ? reader.result : null);
-    };
-    reader.readAsDataURL(file);
-  }
-
   function submitRequest(type: RequestType) {
     setMessage(null);
     setWorkingType(type);
@@ -94,12 +99,10 @@ export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
       roomNumber,
       requestType: type,
       notes: notes.trim() || null,
-      photoUrl,
     });
 
     setMessage(`${requestTypeLabels[type]} sent to the front desk.`);
     setNotes("");
-    setPhotoUrl(null);
     setSelectedType(null);
     setWorkingType(null);
   }
@@ -231,27 +234,28 @@ export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Add a note (optional)"
+                placeholder={
+                  selectedType === "food" ? "What would you like? e.g. 2 tapsilog, 1 coffee" : "Add a note (optional)"
+                }
                 rows={2}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy"
               />
-              <label className="block text-sm text-muted">
-                Photo (optional)
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="mt-1 block w-full text-sm"
-                  onChange={(e) => handlePhotoChange(e.target.files?.[0] ?? null)}
-                />
-              </label>
-              {photoUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={photoUrl}
-                  alt="Attached preview"
-                  className="max-h-32 rounded-lg border border-border object-cover"
-                />
+              {requestButtons.find((b) => b.type === selectedType)?.suggestions && (
+                <div className="flex flex-wrap gap-2">
+                  {requestButtons
+                    .find((b) => b.type === selectedType)!
+                    .suggestions!.map((text) => (
+                      <button
+                        key={text}
+                        type="button"
+                        aria-pressed={notes === text}
+                        onClick={() => setNotes(text)}
+                        className={`hotel-btn text-xs ${notes === text ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                </div>
               )}
               <div className="flex gap-2">
                 <button
@@ -259,7 +263,7 @@ export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
                   className="hotel-btn hotel-btn-secondary flex-1"
                   onClick={() => {
                     setSelectedType(null);
-                    setPhotoUrl(null);
+                    setNotes("");
                   }}
                 >
                   Back
@@ -282,43 +286,75 @@ export function GuestConciergePanel({ roomNumber }: { roomNumber: string }) {
                   <button
                     key={button.type}
                     type="button"
-                    onClick={() => setSelectedType(button.type)}
+                    onClick={() =>
+                      button.oneTap ? submitRequest(button.type) : setSelectedType(button.type)
+                    }
                     className="staff-mode-action flex items-center gap-3 text-left staff-mode-action-secondary"
                   >
                     <Icon className="h-5 w-5 shrink-0 text-gold" />
                     {button.label}
+                    {button.oneTap && (
+                      <span className="ml-auto text-xs font-normal text-muted">1 tap</span>
+                    )}
                   </button>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => setShowServices((v) => !v)}
-                className="staff-mode-action flex items-center gap-3 text-left staff-mode-action-secondary"
-              >
-                <HotelIcon className="h-5 w-5 shrink-0 text-gold" />
-                {showServices ? "Hide hotel info" : "Hotel info"}
-              </button>
             </div>
           )}
         </section>
 
-        {showServices && (
-          <article className="hotel-card hotel-animate-rise p-4 sm:p-5">
-            <h2 className="hotel-label">Hotel info</h2>
-            <ul className="hotel-stagger mt-3 space-y-2">
-              {hotelServices.map((service, index) => (
-                <li
-                  key={service.label}
-                  style={{ "--i": index } as CSSProperties}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-cream px-3 py-2.5 text-sm"
-                >
-                  <span className="font-medium text-navy">{service.label}</span>
-                  <span className="shrink-0 text-xs text-muted">{service.hours}</span>
-                </li>
-              ))}
-            </ul>
-          </article>
-        )}
+        {(() => {
+          const text = `Hi! Room ${roomNumber} here${reservation ? ` (${reservation.guest_name})` : ""}. `;
+          const messenger = messengerLink(text);
+          const viber = viberLink(text);
+          if (!messenger && !viber) return null;
+          return (
+            <section className="grid grid-cols-2 gap-2">
+              {messenger && (
+                <a href={messenger} className="hotel-btn hotel-btn-secondary" rel="noopener">
+                  Message on Messenger
+                </a>
+              )}
+              {viber && (
+                <a href={viber} className="hotel-btn hotel-btn-secondary">
+                  Message on Viber
+                </a>
+              )}
+            </section>
+          );
+        })()}
+
+        <article className="hotel-card p-4 sm:p-5">
+          <div className="flex items-center gap-2">
+            <HotelIcon className="h-4 w-4 text-gold" />
+            <h2 className="hotel-label">House info</h2>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <div className="rounded-lg bg-cream px-3 py-2">
+              <dt className="text-xs text-muted">WiFi</dt>
+              <dd className="truncate font-medium text-navy">{HOTEL.wifiName}</dd>
+            </div>
+            <div className="rounded-lg bg-cream px-3 py-2">
+              <dt className="text-xs text-muted">Password</dt>
+              <dd className="truncate font-mono font-medium text-navy">{HOTEL.wifiPassword}</dd>
+            </div>
+            <div className="rounded-lg bg-cream px-3 py-2">
+              <dt className="text-xs text-muted">Checkout</dt>
+              <dd className="font-medium text-navy">
+                {reservation?.check_out_at
+                  ? new Date(reservation.check_out_at).toLocaleTimeString("en-PH", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })
+                  : HOTEL.checkoutTime}
+              </dd>
+            </div>
+            <div className="rounded-lg bg-cream px-3 py-2">
+              <dt className="text-xs text-muted">Front desk</dt>
+              <dd className="font-medium text-navy">Dial {HOTEL.frontDeskDial} on room phone</dd>
+            </div>
+          </dl>
+        </article>
 
         <article className="hotel-card p-4 sm:p-5">
           <h2 className="hotel-label">Your recent requests</h2>

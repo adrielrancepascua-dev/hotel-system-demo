@@ -3,6 +3,11 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
 
+import {
+  hasDiscount,
+  PaymentMethodFields,
+  SeniorPwdDiscountForm,
+} from "@/components/BillTools";
 import { useToast } from "@/components/Toast";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { formatMoney } from "@/lib/demo";
@@ -21,6 +26,8 @@ export function BillingPanel() {
   const [chargeCategory, setChargeCategory] = useState<ChargeCategory>("fnb");
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<PaymentMethod>("gcash");
+  const [payRef, setPayRef] = useState("");
+  const [showDiscount, setShowDiscount] = useState(false);
 
   const folios = useMemo(() => {
     const list =
@@ -90,7 +97,10 @@ export function BillingPanel() {
                   key={folio.id}
                   type="button"
                   style={{ "--i": index } as CSSProperties}
-                  onClick={() => setSelectedFolioId(folio.id)}
+                  onClick={() => {
+                    setSelectedFolioId(folio.id);
+                    setShowDiscount(false);
+                  }}
                   className={`min-w-[11rem] shrink-0 rounded-md border p-3 text-left transition-[border-color,background-color] duration-150 lg:min-w-0 lg:w-full ${
                     active
                       ? "border-gold bg-gold-muted/40"
@@ -120,8 +130,10 @@ export function BillingPanel() {
                   {reservation.guest_name}
                 </h3>
                 <p className="mt-1 text-sm text-muted">
-                  Room {room?.room_number ?? "?"} · {reservation.check_in_date} →{" "}
-                  {reservation.check_out_date}
+                  Room {room?.room_number ?? "?"} ·{" "}
+                  {reservation.stay_hours
+                    ? `${reservation.check_in_date} · ${reservation.stay_hours} hrs short time`
+                    : `${reservation.check_in_date} → ${reservation.check_out_date}`}
                 </p>
               </div>
               <div className="text-right">
@@ -140,8 +152,7 @@ export function BillingPanel() {
                   className="flex justify-between rounded-lg bg-cream px-3 py-2 text-sm"
                 >
                   <span className="text-navy">
-                    {charge.description}{" "}
-                    <span className="text-muted">({charge.category})</span>
+                    {charge.description}
                   </span>
                   <span className="font-medium text-navy">{formatMoney(charge.amount)}</span>
                 </li>
@@ -159,7 +170,8 @@ export function BillingPanel() {
                     className="flex justify-between rounded-lg bg-cream px-3 py-2 text-sm"
                   >
                     <span className="text-navy">
-                      {paymentMethodLabels[payment.method]} ·{" "}
+                      {paymentMethodLabels[payment.method]}
+                      {payment.reference ? ` · Ref ${payment.reference}` : ""} ·{" "}
                       {new Date(payment.paid_at).toLocaleString("en-PH")}
                     </span>
                     <span className="font-medium text-emerald-700 dark:text-emerald-300">
@@ -168,6 +180,36 @@ export function BillingPanel() {
                   </li>
                 ))}
               </ul>
+            )}
+
+            {selected.status === "open" && room && (
+              <div className="mt-4">
+                {showDiscount ? (
+                  <SeniorPwdDiscountForm
+                    idPrefix="bill-discount"
+                    charges={charges}
+                    defaultGuests={
+                      state.roomTypes.find((t) => t.id === room.room_type_id)?.capacity ?? 2
+                    }
+                    onCancel={() => setShowDiscount(false)}
+                    onApply={(amount, description) => {
+                      addCharge(selected.id, description, -amount, "discount");
+                      setShowDiscount(false);
+                      notify(`Discount applied · −${formatMoney(amount)}`);
+                    }}
+                  />
+                ) : (
+                  !hasDiscount(charges) && (
+                    <button
+                      type="button"
+                      className="text-sm font-semibold text-gold underline-offset-2 hover:underline"
+                      onClick={() => setShowDiscount(true)}
+                    >
+                      Senior citizen or PWD? Apply discount
+                    </button>
+                  )
+                )}
+              </div>
             )}
 
             {selected.status === "open" && (
@@ -203,7 +245,7 @@ export function BillingPanel() {
                       className="rounded-lg border border-border bg-surface px-2 py-2 text-sm"
                     >
                       <option value="room">Room</option>
-                      <option value="fnb">F&B</option>
+                      <option value="fnb">Food</option>
                       <option value="service">Service</option>
                       <option value="other">Other</option>
                     </select>
@@ -219,8 +261,9 @@ export function BillingPanel() {
                     e.preventDefault();
                     const amount = payAmount > 0 ? payAmount : balance;
                     if (amount <= 0) return;
-                    addPayment(selected.id, amount, payMethod);
+                    addPayment(selected.id, amount, payMethod, payRef);
                     setPayAmount(0);
+                    setPayRef("");
                     notify(
                       `${formatMoney(amount)} received · ${paymentMethodLabels[payMethod]}`,
                     );
@@ -236,17 +279,13 @@ export function BillingPanel() {
                     onChange={(e) => setPayAmount(Number(e.target.value))}
                     className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
                   />
-                  <select
-                    value={payMethod}
-                    onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                  >
-                    <option value="gcash">GCash</option>
-                    <option value="maya">Maya</option>
-                    <option value="card">Card</option>
-                    <option value="cash">Cash</option>
-                    <option value="transfer">Bank transfer</option>
-                  </select>
+                  <PaymentMethodFields
+                    idPrefix="bill-pay"
+                    method={payMethod}
+                    onMethod={setPayMethod}
+                    reference={payRef}
+                    onReference={setPayRef}
+                  />
                   <button type="submit" className="hotel-btn hotel-btn-primary w-full">
                     Take payment
                   </button>

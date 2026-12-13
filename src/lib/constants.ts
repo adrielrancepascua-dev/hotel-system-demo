@@ -24,13 +24,6 @@ export const roomStatusStyles: Record<
     shortLabel: "In",
     dot: "bg-rose-500",
   },
-  cleaning: {
-    card: "bg-amber-50/80 border-amber-300/70 dark:bg-amber-950/25 dark:border-amber-700/50",
-    badge: "bg-amber-600/90 text-white dark:bg-amber-700",
-    label: "Being cleaned",
-    shortLabel: "Cleaning",
-    dot: "bg-amber-500",
-  },
   needs_cleaning: {
     card: "bg-orange-50/80 border-orange-300/70 dark:bg-orange-950/25 dark:border-orange-700/50",
     badge: "bg-orange-600/90 text-white dark:bg-orange-700",
@@ -50,7 +43,6 @@ export const roomStatusStyles: Record<
 export const roomStatusLabels: Record<RoomStatus, string> = {
   ready: "Ready to sell",
   occupied: "Occupied",
-  cleaning: "Being cleaned",
   needs_cleaning: "Dirty",
   maintenance: "Broken",
 };
@@ -102,3 +94,34 @@ export const staffRoleLabels = {
   housekeeping: "Housekeeping",
   manager: "Manager",
 } as const;
+
+/**
+ * Everything property-specific the guest page shows. Edit these for a real
+ * property. Messenger / Viber buttons stay hidden until a handle is filled in.
+ */
+export const HOTEL = {
+  name: "Demo Hotel",
+  checkoutTime: "12:00 NN",
+  wifiName: "DemoHotel-Guest",
+  wifiPassword: "mabuhay2026",
+  frontDeskDial: "0",
+  /** Facebook Page username, e.g. "yourhotelph" → m.me/yourhotelph */
+  messengerPage: "" as string,
+  /** Viber number in international format, e.g. "+639171234567" */
+  viberNumber: "" as string,
+  keyDeposit: 500,
+} as const;
+
+/** IDs Philippine front desks usually accept for the guest logbook */
+export const ID_TYPES = [
+  "National ID (PhilSys)",
+  "Driver's license",
+  "UMID / SSS",
+  "Passport",
+  "PRC ID",
+  "Postal ID",
+  "Senior Citizen ID",
+  "PWD ID",
+  "Student ID",
+  "Other",
+] as const;

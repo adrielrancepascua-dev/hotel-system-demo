@@ -4,7 +4,11 @@ import type { CSSProperties } from "react";
 
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
-import { reservationSourceLabels, roomStatusLabels } from "@/lib/constants";
+import {
+  paymentMethodLabels,
+  reservationSourceLabels,
+  roomStatusLabels,
+} from "@/lib/constants";
 import { formatMoney } from "@/lib/demo";
 import { computeMetrics } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
@@ -18,45 +22,38 @@ export function ReportsPanel() {
     return <PanelSkeleton label="Loading reports" />;
   }
 
-  /** Plain wording first, hotel jargon in the hint so owners can still match reports. */
+  /** Owner questions, not hotel-school jargon. */
   const cards = [
     {
-      label: "Rooms filled",
-      value: `${metrics.occupancyRate}%`,
-      hint: `${metrics.occupiedRooms} of ${metrics.totalRooms} rooms · occupancy`,
-    },
-    {
-      label: "Average room price",
-      value: formatMoney(metrics.adr),
-      hint: "Per room sold (ADR)",
-    },
-    {
-      label: "Income per room",
-      value: formatMoney(metrics.revpar),
-      hint: "Counting empty rooms too (RevPAR)",
-    },
-    {
-      label: "Collected today",
+      label: "Kita today",
       value: formatMoney(metrics.revenueToday),
       hint: `This month ${formatMoney(metrics.revenueMtd)}`,
     },
     {
       label: "Still unpaid",
       value: formatMoney(metrics.openFolioBalance),
-      hint: "Guests who have not paid yet",
+      hint: "In-house guests who still owe",
     },
     {
-      label: "Requests waiting",
-      value: String(metrics.pendingRequests),
-      hint: "From guest room pages",
+      label: "Rooms filled",
+      value: `${metrics.occupancyRate}%`,
+      hint: `${metrics.occupiedRooms} of ${metrics.totalRooms} rooms`,
+    },
+    {
+      label: "Deposits held",
+      value: formatMoney(metrics.depositsHeld),
+      hint: "Key deposits to return, not income",
     },
   ];
+
+  const cashToday =
+    metrics.collectedTodayByMethod.find((row) => row.method === "cash")?.amount ?? 0;
 
   return (
     <section className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-6 sm:py-5">
       <div
         style={{ "--stagger-step": "20ms" } as CSSProperties}
-        className="hotel-stagger grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3"
+        className="hotel-stagger grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4"
       >
         {cards.map((card, index) => (
           <article
@@ -70,6 +67,29 @@ export function ReportsPanel() {
           </article>
         ))}
       </div>
+
+      <article className="hotel-card mt-4 p-4 sm:mt-6 sm:p-5">
+        <p className="hotel-label">Shift turnover · collected today</p>
+        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {metrics.collectedTodayByMethod.map((row) => (
+            <li key={row.method} className="rounded-lg bg-cream px-3 py-2">
+              <p className="text-xs text-muted">{paymentMethodLabels[row.method]}</p>
+              <p className="font-display text-lg font-semibold text-navy">
+                {formatMoney(row.amount)}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-sm text-navy">
+          Cash that should be in the drawer:{" "}
+          <strong>{formatMoney(cashToday + metrics.depositsHeld)}</strong>
+          <span className="text-muted">
+            {" "}
+            ({formatMoney(cashToday)} payments + {formatMoney(metrics.depositsHeld)} deposits,
+            plus your starting float)
+          </span>
+        </p>
+      </article>
 
       <div className="mt-4 grid gap-3 sm:mt-6 sm:gap-5 lg:grid-cols-2">
         <article className="hotel-card p-4 sm:p-5">
@@ -116,7 +136,9 @@ export function ReportsPanel() {
                       row.source as keyof typeof reservationSourceLabels
                     ] ?? row.source}
                   </p>
-                  <p className="text-xs text-muted">{row.count} stays</p>
+                  <p className="text-xs text-muted">
+                    {row.count} stay{row.count === 1 ? "" : "s"}
+                  </p>
                 </div>
                 <p className="font-display shrink-0 text-xl font-semibold text-navy">
                   {formatMoney(row.revenue)}

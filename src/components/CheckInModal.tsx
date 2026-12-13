@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { reservationSourceLabels } from "@/lib/constants";
-import { formatMoney } from "@/lib/demo";
+import { HOTEL, ID_TYPES, reservationSourceLabels } from "@/lib/constants";
+import { formatMoney, localIsoDate } from "@/lib/demo";
 import { useDemoStore } from "@/lib/store/DemoStore";
 import type { ReservationSource } from "@/lib/types";
 
@@ -11,13 +11,15 @@ type CheckInModalProps = {
   roomId: number;
   roomNumber: string;
   defaultRate: number;
+  /** Short-time packages for this room type; hidden when booking ahead */
+  shortRates?: Array<{ hours: number; rate: number }>;
   onClose: () => void;
   onSuccess?: () => void;
   mode?: "check_in" | "book";
 };
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localIsoDate();
 }
 
 /** Matches --motion-fast so the dialog unmounts as its exit animation ends. */
@@ -27,6 +29,7 @@ export function CheckInModal({
   roomId,
   roomNumber,
   defaultRate,
+  shortRates = [],
   onClose,
   onSuccess,
   mode = "check_in",
@@ -40,14 +43,22 @@ export function CheckInModal({
   const [checkInDate, setCheckInDate] = useState(todayIso());
   const [source, setSource] = useState<ReservationSource>("walk_in");
   const [nightlyRate, setNightlyRate] = useState(defaultRate);
+  const canShortTime = mode === "check_in" && shortRates.length > 0;
+  const [stayHours, setStayHours] = useState<number | null>(null);
+  const [takeDeposit, setTakeDeposit] = useState(mode === "check_in");
+  const [idType, setIdType] = useState("");
+  const [idNumber, setIdNumber] = useState("");
+  const shortPkg = shortRates.find((p) => p.hours === stayHours);
+  /** Captured once so the "out at" preview is stable while the form is open. */
+  const [openedAt] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [isClosing, setIsClosing] = useState(false);
   const exitTimer = useRef<number | null>(null);
 
   const checkOutDate = useMemo(() => {
-    const start = new Date(checkInDate);
+    const start = new Date(`${checkInDate}T12:00:00`);
     start.setDate(start.getDate() + Math.max(1, nights));
-    return start.toISOString().slice(0, 10);
+    return localIsoDate(start);
   }, [checkInDate, nights]);
 
   const requestClose = useCallback(() => {
@@ -89,6 +100,10 @@ export function CheckInModal({
       checkOutDate,
       source,
       nightlyRate,
+      stayHours: shortPkg ? shortPkg.hours : null,
+      idType: idType || undefined,
+      idNumber,
+      deposit: takeDeposit ? HOTEL.keyDeposit : 0,
     };
 
     if (mode === "book") {
@@ -130,7 +145,7 @@ export function CheckInModal({
           {mode === "book" ? "New booking" : "Quick check-in"}
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Name + nights is enough for walk-ins. Add contact if you want.
+          Name + how long is enough for walk-ins. ID and contact are optional.
         </p>
         <div className="hotel-divider my-4" />
 
@@ -150,6 +165,43 @@ export function CheckInModal({
             />
           </div>
 
+          {canShortTime && (
+            <div role="group" aria-label="Stay type" className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                aria-pressed={stayHours === null}
+                onClick={() => setStayHours(null)}
+                className={`hotel-btn ${stayHours === null ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
+              >
+                Overnight
+              </button>
+              <button
+                type="button"
+                aria-pressed={stayHours !== null}
+                onClick={() => setStayHours(stayHours ?? shortRates[0].hours)}
+                className={`hotel-btn ${stayHours !== null ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
+              >
+                Short time
+              </button>
+            </div>
+          )}
+
+          {shortPkg ? (
+            <div className="flex flex-wrap gap-2">
+              {shortRates.map((pkg) => (
+                <button
+                  key={pkg.hours}
+                  type="button"
+                  aria-pressed={stayHours === pkg.hours}
+                  onClick={() => setStayHours(pkg.hours)}
+                  className={`hotel-btn ${stayHours === pkg.hours ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
+                >
+                  {pkg.hours} hrs · {formatMoney(pkg.rate)}
+                </button>
+              ))}
+            </div>
+          ) : (
+          <>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="hotel-label" htmlFor="nights">
@@ -211,11 +263,56 @@ export function CheckInModal({
             ))}
           </div>
 
-          <p className="rounded-lg bg-cream px-3 py-2.5 text-sm text-navy">
-            Out <strong>{checkOutDate}</strong> ·{" "}
-            <strong>{formatMoney(nightlyRate * nights)}</strong> room charge
-            <span className="text-muted"> · {formatMoney(nightlyRate)}/night</span>
-          </p>
+          </>
+          )}
+
+          {shortPkg ? (
+            <p className="rounded-lg bg-cream px-3 py-2.5 text-sm text-navy">
+              Out at{" "}
+              <strong>
+                {new Date(openedAt + shortPkg.hours * 3600 * 1000).toLocaleTimeString(
+                  "en-PH",
+                  { hour: "numeric", minute: "2-digit" },
+                )}
+              </strong>{" "}
+              · <strong>{formatMoney(shortPkg.rate)}</strong> room charge
+            </p>
+          ) : (
+            <p className="rounded-lg bg-cream px-3 py-2.5 text-sm text-navy">
+              Out <strong>{checkOutDate}</strong> ·{" "}
+              <strong>{formatMoney(nightlyRate * nights)}</strong> room charge
+              <span className="text-muted"> · {formatMoney(nightlyRate)}/night</span>
+            </p>
+          )}
+
+          {shortPkg && (
+            <div>
+              <label className="hotel-label" htmlFor="guest-phone-short">
+                Phone <span className="normal-case tracking-normal">(optional)</span>
+              </label>
+              <input
+                id="guest-phone-short"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-navy"
+                placeholder="09XX…"
+              />
+            </div>
+          )}
+
+          {mode === "check_in" && (
+            <label className="flex min-h-11 items-center gap-3 rounded-lg border border-border px-3 text-sm text-navy">
+              <input
+                type="checkbox"
+                checked={takeDeposit}
+                onChange={(e) => setTakeDeposit(e.target.checked)}
+                className="h-4 w-4 accent-[var(--gold)]"
+              />
+              Collected {formatMoney(HOTEL.keyDeposit)} key deposit
+              <span className="ml-auto text-xs text-muted">returned at checkout</span>
+            </label>
+          )}
 
           <div>
             <button
@@ -224,12 +321,46 @@ export function CheckInModal({
               aria-expanded={showMore}
               className="text-sm font-semibold text-gold underline-offset-2 hover:underline"
             >
-              {showMore ? "Hide extra details" : "More details (email, source, rate)"}
+              {showMore ? "Hide extra details" : "More details (ID, email, source, rate)"}
             </button>
 
             <div className="hotel-collapse" data-open={showMore} inert={!showMore}>
               <div>
                 <div className="mt-3 space-y-3 rounded-xl border border-border bg-cream/50 p-3">
+                  <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
+                    <div>
+                      <label className="hotel-label" htmlFor="id-type">
+                        Valid ID
+                      </label>
+                      <select
+                        id="id-type"
+                        value={idType}
+                        onChange={(e) => setIdType(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-navy"
+                      >
+                        <option value="">Not recorded</option>
+                        {ID_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="hotel-label" htmlFor="id-number">
+                        Last 4
+                      </label>
+                      <input
+                        id="id-number"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={idNumber}
+                        onChange={(e) => setIdNumber(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-navy"
+                        placeholder="1234"
+                      />
+                    </div>
+                  </div>
                   <div>
                     <label className="hotel-label" htmlFor="guest-email">
                       Email

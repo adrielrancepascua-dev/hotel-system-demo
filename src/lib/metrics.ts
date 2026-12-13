@@ -2,6 +2,7 @@ import type {
   FolioCharge,
   FolioRecord,
   HotelState,
+  PaymentMethod,
   PaymentRecord,
   ReservationRecord,
   RoomRecord,
@@ -14,8 +15,10 @@ export interface HotelMetrics {
   occupancyRate: number;
   revenueToday: number;
   revenueMtd: number;
-  adr: number;
-  revpar: number;
+  /** What today's collections should look like in the drawer vs. e-wallets */
+  collectedTodayByMethod: Array<{ method: PaymentMethod; amount: number }>;
+  /** Key deposits held for in-house guests — cash that must go back, not income */
+  depositsHeld: number;
   openFolioBalance: number;
   pendingRequests: number;
   byRoomType: Array<{ name: string; occupied: number; total: number; revenue: number }>;
@@ -76,13 +79,18 @@ export function computeMetrics(state: HotelState): HotelMetrics {
   const revenueToday = paymentRevenueInRange(payments, (d) => isSameDay(d, today));
   const revenueMtd = paymentRevenueInRange(payments, (d) => d >= monthStart);
 
-  const checkedIn = reservations.filter((r) => r.status === "checked_in");
-  const adrBase =
-    checkedIn.length === 0
-      ? 0
-      : checkedIn.reduce((sum, r) => sum + r.nightly_rate, 0) / checkedIn.length;
-  const adr = Math.round(adrBase);
-  const revpar = Math.round((adrBase * occupiedRooms) / Math.max(totalRooms, 1));
+  const methods: PaymentMethod[] = ["cash", "gcash", "maya", "card", "transfer"];
+  const collectedTodayByMethod = methods.map((method) => ({
+    method,
+    amount: paymentRevenueInRange(
+      payments.filter((p) => p.method === method),
+      (d) => isSameDay(d, today),
+    ),
+  }));
+
+  const depositsHeld = reservations
+    .filter((r) => r.status === "checked_in")
+    .reduce((sum, r) => sum + (r.deposit ?? 0), 0);
 
   const openFolioBalance = folios
     .filter((f) => f.status === "open")
@@ -130,8 +138,8 @@ export function computeMetrics(state: HotelState): HotelMetrics {
     occupancyRate,
     revenueToday,
     revenueMtd,
-    adr,
-    revpar,
+    collectedTodayByMethod,
+    depositsHeld,
     openFolioBalance,
     pendingRequests: requests.filter((r) => r.status === "pending").length,
     byRoomType,
@@ -168,4 +176,33 @@ export function getFolioForReservation(
   folios: FolioRecord[],
 ): FolioRecord | undefined {
   return folios.find((f) => f.reservation_id === reservationId);
+}
+
+/**
+ * Senior Citizen (RA 9994) / PWD (RA 10754) discount on room charges.
+ * The qualifying guests' share is VAT-exempt (÷1.12), then 20% off.
+ * In a shared room only their share qualifies.
+ */
+export function seniorPwdDiscount(
+  roomCharges: number,
+  guestsInRoom: number,
+  qualifyingGuests: number,
+): number {
+  const guests = Math.max(1, guestsInRoom);
+  const qualifying = Math.min(Math.max(0, qualifyingGuests), guests);
+  const share = (roomCharges * qualifying) / guests;
+  return Math.round(share - (share / 1.12) * 0.8);
+}
+
+/** Minutes until a short-time guest must leave (negative = overdue). */
+export function minutesLeft(checkOutAt: string, now: number = Date.now()): number {
+  return Math.round((new Date(checkOutAt).getTime() - now) / 60000);
+}
+
+export function formatMinutesLeft(mins: number): string {
+  const abs = Math.abs(mins);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  const text = h > 0 ? `${h}h ${m}m` : `${m}m`;
+  return mins < 0 ? `Overdue ${text}` : `${text} left`;
 }

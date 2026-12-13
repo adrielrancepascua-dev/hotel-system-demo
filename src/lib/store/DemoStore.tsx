@@ -10,20 +10,19 @@ import {
   type ReactNode,
 } from "react";
 
-import { buildInitialHotelState, nightsForStay } from "@/lib/demo";
+import { buildInitialHotelState, localIsoDate, nightsForStay } from "@/lib/demo";
 import { folioBalance } from "@/lib/metrics";
 import type {
   CheckInInput,
   ChargeCategory,
   HotelState,
-  OpsFilter,
   PaymentMethod,
   RequestType,
   ReservationSource,
   RoomStatus,
 } from "@/lib/types";
 
-const STORAGE_KEY = "demo-hotel-ph-state-v2";
+const STORAGE_KEY = "demo-hotel-ph-state-v3";
 const MAX_PHOTO_CHARS = 120_000;
 
 type DemoStoreValue = {
@@ -42,7 +41,14 @@ type DemoStoreValue = {
     amount: number,
     category: ChargeCategory,
   ) => void;
-  addPayment: (folioId: number, amount: number, method: PaymentMethod) => void;
+  addPayment: (
+    folioId: number,
+    amount: number,
+    method: PaymentMethod,
+    reference?: string | null,
+  ) => void;
+  /** Add hours to a short-time stay and bill them at the room type's extra-hour rate */
+  extendShortStay: (reservationId: number, hours: number) => void;
   closeFolio: (folioId: number) => void;
   createRequest: (input: {
     roomNumber: string;
@@ -100,9 +106,7 @@ function loadState(): HotelState {
   }
 
   try {
-    const raw =
-      window.localStorage.getItem(STORAGE_KEY) ??
-      window.localStorage.getItem("demo-hotel-ph-state-v1");
+    const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return buildInitialHotelState();
     }
@@ -190,7 +194,14 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         const roomType = prev.roomTypes.find((t) => t.id === room.room_type_id);
         const nightlyRate = input.nightlyRate ?? roomType?.base_rate ?? 0;
         const nights = nightsForStay(input.checkInDate, input.checkOutDate);
-        const now = new Date().toISOString();
+        const shortPkg = input.stayHours
+          ? roomType?.short_rates.find((p) => p.hours === input.stayHours)
+          : undefined;
+        const nowDate = new Date();
+        const now = nowDate.toISOString();
+        const leaveAt = shortPkg
+          ? new Date(nowDate.getTime() + shortPkg.hours * 3600 * 1000)
+          : null;
         const reservationId = nextId(prev.reservations);
         const folioId = nextId(prev.folios);
         const chargeId = nextId(prev.charges);
@@ -211,12 +222,17 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               guest_name: input.guestName.trim(),
               email: input.email.trim(),
               phone: input.phone.trim(),
-              check_in_date: input.checkInDate,
-              check_out_date: input.checkOutDate,
+              check_in_date: shortPkg ? localIsoDate(nowDate) : input.checkInDate,
+              check_out_date: leaveAt ? localIsoDate(leaveAt) : input.checkOutDate,
               source: input.source,
               status: "checked_in",
               nightly_rate: nightlyRate,
               created_at: now,
+              stay_hours: shortPkg?.hours ?? null,
+              check_out_at: leaveAt?.toISOString() ?? null,
+              id_type: input.idType?.trim() || undefined,
+              id_number: input.idNumber?.trim() || undefined,
+              deposit: input.deposit && input.deposit > 0 ? input.deposit : undefined,
             },
             ...prev.reservations,
           ],
@@ -234,8 +250,10 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             {
               id: chargeId,
               folio_id: folioId,
-              description: `Room ${room.room_number} · ${nights} night${nights > 1 ? "s" : ""}`,
-              amount: nightlyRate * nights,
+              description: shortPkg
+                ? `Room ${room.room_number} · ${shortPkg.hours} hrs short time`
+                : `Room ${room.room_number} · ${nights} night${nights > 1 ? "s" : ""}`,
+              amount: shortPkg ? shortPkg.rate : nightlyRate * nights,
               category: "room",
               created_at: now,
             },
@@ -454,10 +472,11 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addPayment = useCallback(
-    (folioId: number, amount: number, method: PaymentMethod) => {
+    (folioId: number, amount: number, method: PaymentMethod, reference?: string | null) => {
       setState((prev) => {
         const folio = prev.folios.find((f) => f.id === folioId);
         if (!folio) return prev;
+        const ref = method === "cash" ? null : reference?.trim() || null;
 
         return {
           ...prev,
@@ -468,6 +487,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               amount,
               method,
               paid_at: new Date().toISOString(),
+              reference: ref,
             },
             ...prev.payments,
           ],
@@ -486,6 +506,52 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           : f,
       ),
     }));
+  }, []);
+
+  const extendShortStay = useCallback((reservationId: number, hours: number) => {
+    setState((prev) => {
+      const reservation = prev.reservations.find((r) => r.id === reservationId);
+      if (!reservation || reservation.status !== "checked_in" || !reservation.check_out_at) {
+        return prev;
+      }
+      const room = prev.rooms.find((r) => r.id === reservation.room_id);
+      const roomType = room
+        ? prev.roomTypes.find((t) => t.id === room.room_type_id)
+        : undefined;
+      const folio = prev.folios.find(
+        (f) => f.reservation_id === reservationId && f.status === "open",
+      );
+      if (!room || !roomType || !folio) return prev;
+
+      const leaveAt = new Date(
+        new Date(reservation.check_out_at).getTime() + hours * 3600 * 1000,
+      );
+
+      return {
+        ...prev,
+        reservations: prev.reservations.map((r) =>
+          r.id === reservationId
+            ? {
+                ...r,
+                stay_hours: (r.stay_hours ?? 0) + hours,
+                check_out_at: leaveAt.toISOString(),
+                check_out_date: localIsoDate(leaveAt),
+              }
+            : r,
+        ),
+        charges: [
+          {
+            id: nextId(prev.charges),
+            folio_id: folio.id,
+            description: `Extra ${hours} hr${hours > 1 ? "s" : ""} · Room ${room.room_number}`,
+            amount: roomType.extra_hour_rate * hours,
+            category: "room",
+            created_at: new Date().toISOString(),
+          },
+          ...prev.charges,
+        ],
+      };
+    });
   }, []);
 
   const createRequest = useCallback(
@@ -557,6 +623,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       addCharge,
       addPayment,
       closeFolio,
+      extendShortStay,
       createRequest,
       completeRequest,
       resetDemo,
@@ -574,6 +641,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       addCharge,
       addPayment,
       closeFolio,
+      extendShortStay,
       createRequest,
       completeRequest,
       resetDemo,
@@ -601,21 +669,6 @@ export function useActiveStaff() {
 export function useFolioBalance(folioId: number): number {
   const { state } = useDemoStore();
   return folioBalance(folioId, state.charges, state.payments);
-}
-
-export function filterRoomsByOps(rooms: HotelState["rooms"], filter: OpsFilter) {
-  if (filter === "frontdesk") {
-    return rooms.filter((r) => r.status === "ready" || r.status === "occupied");
-  }
-  if (filter === "housekeeping") {
-    return rooms.filter(
-      (r) =>
-        r.status === "needs_cleaning" ||
-        r.status === "cleaning" ||
-        r.status === "maintenance",
-    );
-  }
-  return rooms;
 }
 
 export type { ReservationSource };

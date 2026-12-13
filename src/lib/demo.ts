@@ -14,9 +14,42 @@ import type {
 
 /** Nightly rates in Philippine pesos (typical boutique / midscale PH hotel) */
 export const ROOM_TYPES: RoomTypeRecord[] = [
-  { id: 1, name: "Standard", capacity: 2, base_rate: 2500 },
-  { id: 2, name: "Deluxe", capacity: 3, base_rate: 3800 },
-  { id: 3, name: "Suite", capacity: 4, base_rate: 5500 },
+  {
+    id: 1,
+    name: "Standard",
+    capacity: 2,
+    base_rate: 2500,
+    short_rates: [
+      { hours: 3, rate: 800 },
+      { hours: 6, rate: 1200 },
+      { hours: 12, rate: 1800 },
+    ],
+    extra_hour_rate: 250,
+  },
+  {
+    id: 2,
+    name: "Deluxe",
+    capacity: 3,
+    base_rate: 3800,
+    short_rates: [
+      { hours: 3, rate: 1200 },
+      { hours: 6, rate: 1800 },
+      { hours: 12, rate: 2600 },
+    ],
+    extra_hour_rate: 350,
+  },
+  {
+    id: 3,
+    name: "Suite",
+    capacity: 4,
+    base_rate: 5500,
+    short_rates: [
+      { hours: 3, rate: 1800 },
+      { hours: 6, rate: 2600 },
+      { hours: 12, rate: 3800 },
+    ],
+    extra_hour_rate: 500,
+  },
 ];
 
 export const STAFF_MEMBERS: StaffMember[] = [
@@ -31,7 +64,7 @@ const statusCycle: RoomStatus[] = [
   "ready",
   "occupied",
   "needs_cleaning",
-  "cleaning",
+  "ready",
   "maintenance",
 ];
 
@@ -46,16 +79,27 @@ const guestNames = [
   "Camille Ong",
 ];
 
+/**
+ * YYYY-MM-DD in the device's local time. `toISOString()` is UTC, which in the
+ * Philippines (UTC+8) dates everything before 8 AM as yesterday.
+ */
+export function localIsoDate(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function isoDaysFromNow(days: number): string {
   const d = new Date();
   d.setHours(12, 0, 0, 0);
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localIsoDate(d);
 }
 
 function nightsBetween(checkIn: string, checkOut: string): number {
-  const start = new Date(checkIn);
-  const end = new Date(checkOut);
+  const start = new Date(`${checkIn}T12:00:00`);
+  const end = new Date(`${checkOut}T12:00:00`);
   const ms = end.getTime() - start.getTime();
   return Math.max(1, Math.round(ms / (1000 * 60 * 60 * 24)));
 }
@@ -138,13 +182,61 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
 
   occupied.forEach((room, idx) => {
     const roomType = ROOM_TYPES.find((t) => t.id === room.room_type_id)!;
-    const checkIn = isoDaysFromNow(-1 - (idx % 2));
-    const checkOut = isoDaysFromNow(1 + (idx % 3));
-    const nights = nightsBetween(checkIn, checkOut);
     const reservationId = idx + 1;
     const folioId = idx + 1;
     const sources = ["walk_in", "ota", "phone"] as const;
-    const methods = ["gcash", "card", "maya"] as const;
+    const methods = ["gcash", "cash", "maya"] as const;
+
+    /** First occupied room is a 3-hour short-time stay with 25 minutes left. */
+    if (idx === 0) {
+      const pkg = roomType.short_rates[0];
+      const start = new Date(Date.now() - (pkg.hours * 60 - 25) * 60 * 1000);
+      const end = new Date(start.getTime() + pkg.hours * 3600 * 1000);
+      reservations.push({
+        id: reservationId,
+        room_id: room.id,
+        guest_name: guestNameForRoom(room.room_number),
+        email: "",
+        phone: phMobile(`17${room.room_number}00`),
+        check_in_date: localIsoDate(start),
+        check_out_date: localIsoDate(end),
+        source: "walk_in",
+        status: "checked_in",
+        nightly_rate: roomType.base_rate,
+        created_at: start.toISOString(),
+        stay_hours: pkg.hours,
+        check_out_at: end.toISOString(),
+        id_type: "Driver's license",
+        id_number: "4821",
+      });
+      folios.push({
+        id: folioId,
+        reservation_id: reservationId,
+        status: "open",
+        created_at: start.toISOString(),
+        closed_at: null,
+      });
+      charges.push({
+        id: charges.length + 1,
+        folio_id: folioId,
+        description: `Room ${room.room_number} · ${pkg.hours} hrs short time`,
+        amount: pkg.rate,
+        category: "room",
+        created_at: start.toISOString(),
+      });
+      payments.push({
+        id: payments.length + 1,
+        folio_id: folioId,
+        amount: pkg.rate,
+        method: "cash",
+        paid_at: start.toISOString(),
+      });
+      return;
+    }
+
+    const checkIn = isoDaysFromNow(-1 - (idx % 2));
+    const checkOut = isoDaysFromNow(1 + (idx % 3));
+    const nights = nightsBetween(checkIn, checkOut);
 
     reservations.push({
       id: reservationId,
@@ -158,6 +250,7 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
       status: "checked_in",
       nightly_rate: roomType.base_rate,
       created_at: new Date(Date.now() - (idx + 1) * 3600 * 1000).toISOString(),
+      deposit: 500,
     });
 
     folios.push({
@@ -169,7 +262,7 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
     });
 
     charges.push({
-      id: folioId,
+      id: charges.length + 1,
       folio_id: folioId,
       description: `Room ${room.room_number} · ${nights} night${nights > 1 ? "s" : ""}`,
       amount: roomType.base_rate * nights,
@@ -184,6 +277,10 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
         amount: Math.round(roomType.base_rate * 0.5),
         method: methods[idx % methods.length],
         paid_at: new Date(Date.now() - idx * 1800 * 1000).toISOString(),
+        reference:
+          methods[idx % methods.length] === "cash"
+            ? null
+            : `${1000 + idx * 37} ${String(100000 + idx * 4219).slice(0, 3)} ${String(700000 + idx * 911).slice(0, 6)}`,
       });
     }
   });
@@ -235,6 +332,7 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
       amount: roomCharge,
       method: "gcash",
       paid_at: new Date(Date.now() - 3 * 86400 * 1000).toISOString(),
+      reference: "5012 338 914027",
     });
   }
 
@@ -247,7 +345,7 @@ export function buildInitialHotelState(): HotelState {
   const statusEvents: RoomStatusEvent[] = rooms.slice(0, 5).map((room, idx) => ({
     id: idx + 1,
     room_id: room.id,
-    from_status: "cleaning",
+    from_status: "needs_cleaning",
     to_status: room.status,
     staff_id: 3,
     at: new Date(Date.now() - idx * 45 * 60 * 1000).toISOString(),

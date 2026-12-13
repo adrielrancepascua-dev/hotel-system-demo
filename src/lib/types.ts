@@ -1,7 +1,6 @@
 export const ROOM_STATUSES = [
   "occupied",
   "needs_cleaning",
-  "cleaning",
   "ready",
   "maintenance",
 ] as const;
@@ -44,7 +43,7 @@ export const FOLIO_STATUSES = ["open", "closed"] as const;
 
 export type FolioStatus = (typeof FOLIO_STATUSES)[number];
 
-export const CHARGE_CATEGORIES = ["room", "fnb", "service", "other"] as const;
+export const CHARGE_CATEGORIES = ["room", "fnb", "service", "other", "discount"] as const;
 
 export type ChargeCategory = (typeof CHARGE_CATEGORIES)[number];
 
@@ -52,13 +51,14 @@ export const PAYMENT_METHODS = ["cash", "card", "gcash", "maya", "transfer"] as 
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-export type OpsFilter = "all" | "frontdesk" | "housekeeping";
-
 export interface RoomTypeRecord {
   id: number;
   name: string;
   capacity: number;
   base_rate: number;
+  /** Short-time ("hourly") packages common in PH inns and motels */
+  short_rates: Array<{ hours: number; rate: number }>;
+  extra_hour_rate: number;
 }
 
 export interface RoomRecord {
@@ -88,6 +88,14 @@ export interface ReservationRecord {
   status: ReservationStatus;
   nightly_rate: number;
   created_at: string;
+  /** Set for short-time stays; null/undefined means overnight */
+  stay_hours?: number | null;
+  /** Exact time a short-time guest must leave */
+  check_out_at?: string | null;
+  id_type?: string;
+  id_number?: string;
+  /** Key / security deposit held in the drawer — returned at checkout, not income */
+  deposit?: number;
 }
 
 export interface FolioRecord {
@@ -113,6 +121,8 @@ export interface PaymentRecord {
   amount: number;
   method: PaymentMethod;
   paid_at: string;
+  /** GCash / Maya / bank reference number from the guest's screenshot */
+  reference?: string | null;
 }
 
 export interface RequestRecord {
@@ -158,4 +168,9 @@ export interface CheckInInput {
   checkOutDate: string;
   source: ReservationSource;
   nightlyRate?: number;
+  /** Short-time package; omit for overnight */
+  stayHours?: number | null;
+  idType?: string;
+  idNumber?: string;
+  deposit?: number;
 }

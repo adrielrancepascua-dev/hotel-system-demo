@@ -77,7 +77,9 @@ export default function FolioReceiptPage({
               <div>
                 <dt className="hotel-label">Stay</dt>
                 <dd className="text-navy">
-                  {reservation.check_in_date} → {reservation.check_out_date}
+                  {reservation.stay_hours
+                    ? `${reservation.check_in_date} · ${reservation.stay_hours} hrs short time`
+                    : `${reservation.check_in_date} → ${reservation.check_out_date}`}
                 </dd>
               </div>
               <div>
@@ -106,7 +108,8 @@ export default function FolioReceiptPage({
                 {payments.map((payment) => (
                   <li key={payment.id} className="flex justify-between py-2 text-sm">
                     <span>
-                      {paymentMethodLabels[payment.method]} ·{" "}
+                      {paymentMethodLabels[payment.method]}
+                      {payment.reference ? ` · Ref ${payment.reference}` : ""} ·{" "}
                       {new Date(payment.paid_at).toLocaleDateString("en-PH")}
                     </span>
                     <span>−{formatMoney(payment.amount)}</span>

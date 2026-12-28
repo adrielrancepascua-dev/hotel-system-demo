@@ -67,7 +67,7 @@ export function GuestLinksPanel() {
                     Room {room.room_number}
                   </span>
                   {guestIn(room) && (
-                    <span className="block truncate text-sm text-muted">{guestIn(room)}</span>
+                    <span className="block break-words text-sm text-muted">{guestIn(room)}</span>
                   )}
                 </p>
                 <Link

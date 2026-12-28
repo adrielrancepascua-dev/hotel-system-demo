@@ -146,7 +146,7 @@ export function CheckInModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 items-end gap-3">
             <div>
               <label className="hotel-label" htmlFor="nights">
                 Nights

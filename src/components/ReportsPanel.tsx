@@ -42,7 +42,7 @@ export function ReportsPanel() {
     <section className="mx-auto w-full max-w-4xl px-3 py-3 sm:px-6 sm:py-5">
       <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         {cards.map((card) => (
-          <article key={card.label} className="hotel-card min-w-0 p-3.5 sm:p-4">
+          <article key={card.label} className="hotel-card flex min-w-0 flex-col justify-between p-3.5 sm:p-4">
             <p className="text-sm font-semibold text-muted">{card.label}</p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-navy">{card.value}</p>
           </article>

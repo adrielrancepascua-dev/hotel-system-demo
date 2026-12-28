@@ -35,7 +35,7 @@ export function FilterTiles<Key extends string>({
           type="button"
           aria-pressed={active === tile.key}
           onClick={() => onSelect(tile.key)}
-          className={`hotel-card min-w-0 px-1 py-2.5 text-center sm:py-4 ${
+          className={`hotel-card flex min-w-0 flex-col justify-start px-1 py-2.5 text-center sm:py-4 ${
             active === tile.key ? "border-gold ring-2 ring-gold" : ""
           }`}
         >

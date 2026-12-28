@@ -138,7 +138,7 @@ export function ReservationsPanel() {
     const content = (
       <>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-semibold">{reservation.guest_name}</span>
+          <span className="block break-words font-semibold">{reservation.guest_name}</span>
           <span className="block text-sm text-muted">
             Room {roomFor(reservation)?.room_number ?? "?"} ·{" "}
             {reservation.status === "checked_in"
@@ -200,7 +200,7 @@ export function ReservationsPanel() {
                 <button
                   key={room.id}
                   type="button"
-                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-left"
+                  className="flex flex-col justify-start rounded-lg border border-border bg-surface px-3 py-2.5 text-left"
                   onClick={() => {
                     setBookingRoomId(room.id);
                     setPickingRoom(false);

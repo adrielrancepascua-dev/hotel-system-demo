@@ -664,7 +664,7 @@ export function UnifiedOpsBoard() {
 
         <div
           style={{ "--stagger-step": "20ms" } as CSSProperties}
-          className={`hotel-stagger order-2 grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 lg:order-1 xl:grid-cols-4 ${
+          className={`hotel-stagger order-2 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 sm:gap-3 md:grid-cols-3 lg:order-1 xl:grid-cols-4 ${
             roomSelected ? "hidden lg:grid" : ""
           }`}
         >
@@ -733,19 +733,19 @@ export function UnifiedOpsBoard() {
                     isSelected ? "ring-2 ring-gold/60" : ""
                   }`}
                 >
-                  <span className="flex w-full items-center justify-between gap-1">
+                  <span className="flex w-full flex-wrap items-center justify-between gap-1">
                     <span className="text-2xl font-bold leading-none tabular-nums text-navy">
                       {room.room_number}
                     </span>
                     <span
-                      className={`staff-mode-badge rounded-full px-2.5 ${
+                      className={`staff-mode-badge whitespace-nowrap rounded-full px-2 ${
                         held ? "bg-sky-700 text-white" : theme.badge
                       }`}
                     >
                       {held ? "Reserved" : theme.shortLabel}
                     </span>
                   </span>
-                  <span className="mt-2 block w-full truncate text-sm font-medium text-navy">
+                  <span className="mt-2 block w-full break-words text-sm font-medium text-navy">
                     {line}
                   </span>
                   {detail && <span className="block text-sm text-muted">{detail}</span>}

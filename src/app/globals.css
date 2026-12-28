@@ -438,10 +438,7 @@ body {
   .hotel-row-detail {
     min-width: 0;
     flex: 1;
-    overflow: hidden;
     text-align: right;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     color: var(--muted);
   }
 

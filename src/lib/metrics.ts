@@ -74,7 +74,8 @@ export function computeMetrics(state: HotelState): HotelMetrics {
   const monthStart = startOfMonth(today);
 
   const revenueToday = paymentRevenueInRange(payments, (d) => isSameDay(d, today));
-  const revenueMtd = paymentRevenueInRange(payments, (d) => d >= monthStart);
+  const monthPayments = payments.filter((p) => new Date(p.paid_at) >= monthStart);
+  const revenueMtd = monthPayments.reduce((sum, p) => sum + p.amount, 0);
 
   const checkedIn = reservations.filter((r) => r.status === "checked_in");
   const adrBase =
@@ -101,7 +102,7 @@ export function computeMetrics(state: HotelState): HotelMetrics {
       .reduce((sum, res) => {
         const folio = folios.find((f) => f.reservation_id === res.id);
         if (!folio) return sum;
-        return sum + folioTotalPayments(folio.id, payments);
+        return sum + folioTotalPayments(folio.id, monthPayments);
       }, 0);
 
     return {
@@ -120,7 +121,7 @@ export function computeMetrics(state: HotelState): HotelMetrics {
     const revenue = matching.reduce((sum, res) => {
       const folio = folios.find((f) => f.reservation_id === res.id);
       if (!folio) return sum;
-      return sum + folioTotalPayments(folio.id, payments);
+      return sum + folioTotalPayments(folio.id, monthPayments);
     }, 0);
 
     return { source, count: matching.length, revenue };

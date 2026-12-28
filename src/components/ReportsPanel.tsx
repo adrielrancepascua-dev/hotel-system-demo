@@ -51,7 +51,7 @@ export function ReportsPanel() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <article className="hotel-card px-4 pt-4">
-          <h2 className="text-lg font-bold leading-tight text-navy">Money by room type</h2>
+          <h2 className="text-lg font-bold leading-tight text-navy">This month by room type</h2>
           <ul className="mt-1 divide-y divide-border">
             {metrics.byRoomType.map((row) => (
               <ReportRow
@@ -65,7 +65,7 @@ export function ReportsPanel() {
         </article>
 
         <article className="hotel-card px-4 pt-4">
-          <h2 className="text-lg font-bold leading-tight text-navy">How guests booked</h2>
+          <h2 className="text-lg font-bold leading-tight text-navy">This month by booking type</h2>
           <ul className="mt-1 divide-y divide-border">
             {metrics.bySource.map((row) => (
               <ReportRow
@@ -75,7 +75,7 @@ export function ReportsPanel() {
                     row.source as keyof typeof reservationSourceLabels
                   ] ?? row.source
                 }
-                detail={`${row.count} guest${row.count === 1 ? "" : "s"}`}
+                detail={`${row.count} booking${row.count === 1 ? "" : "s"}`}
                 value={formatMoney(row.revenue)}
               />
             ))}

@@ -99,6 +99,8 @@ body {
 @layer components {
   .font-display {
     font-family: var(--font-cormorant), Georgia, "Times New Roman", serif;
+    /* Cormorant defaults to old-style figures, where "101" reads as "IOI". */
+    font-variant-numeric: lining-nums;
   }
 
   .hotel-page {
@@ -127,7 +129,7 @@ body {
   }
 
   .hotel-stat-value {
-    font-family: var(--font-cormorant), Georgia, serif;
+    font-variant-numeric: tabular-nums;
     font-size: 1.5rem;
     font-weight: 600;
     line-height: 1.1;
@@ -141,18 +143,9 @@ body {
   }
 
   .hotel-label {
-    font-size: 0.625rem;
+    font-size: 0.8125rem;
     font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
     color: var(--muted);
-  }
-
-  @media (min-width: 640px) {
-    .hotel-label {
-      font-size: 0.6875rem;
-      letter-spacing: 0.14em;
-    }
   }
 
   .hotel-btn {
@@ -418,6 +411,40 @@ body {
     animation: hotel-toast-countdown var(--toast-life, 6000ms) linear both;
   }
 
+  /* One tappable line: name on the left, detail on the right. */
+  .hotel-row {
+    display: flex;
+    width: 100%;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 0.875rem;
+    font-size: 0.9375rem;
+    color: var(--navy);
+  }
+
+  .hotel-row::after {
+    content: "›";
+    font-size: 1.25rem;
+    line-height: 1;
+    color: var(--muted);
+  }
+
+  .hotel-row[aria-pressed="true"] {
+    background-color: var(--gold-muted);
+  }
+
+  .hotel-row-detail {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+
   .staff-mode-card {
     font-size: 16px;
     line-height: 1.5;
@@ -458,10 +485,15 @@ body {
     background-color: #1e2d42;
   }
 
+  /* Solid in dark mode too, so the next step is the brightest thing on screen. */
   html[data-theme="dark"] .staff-mode-action-primary {
-    background-color: rgba(201, 168, 124, 0.15);
-    color: var(--gold-light);
+    background-color: var(--gold);
+    color: var(--navy-deep);
     border-color: var(--gold);
+  }
+
+  html[data-theme="dark"] .staff-mode-action-primary:hover:not(:disabled) {
+    background-color: var(--gold-light);
   }
 
   .staff-mode-action-secondary {
@@ -480,10 +512,8 @@ body {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    letter-spacing: 0.02em;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 700;
-    text-transform: uppercase;
   }
 
   .hotel-skeleton {

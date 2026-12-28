@@ -27,13 +27,26 @@ export const STAFF_MEMBERS: StaffMember[] = [
   { id: 5, name: "Liza Villanueva", role: "manager" },
 ];
 
-const statusCycle: RoomStatus[] = [
-  "ready",
-  "occupied",
-  "needs_cleaning",
-  "cleaning",
-  "maintenance",
-];
+/**
+ * A believable afternoon: every room with a guest request is occupied, and the
+ * occupied rooms map to eight different names in `guestNames`. Unlisted rooms
+ * are available.
+ */
+const sampleStatuses: Record<string, RoomStatus> = {
+  "102": "needs_cleaning",
+  "104": "occupied",
+  "105": "occupied",
+  "106": "occupied",
+  "107": "cleaning",
+  "108": "occupied",
+  "109": "occupied",
+  "111": "occupied",
+  "112": "needs_cleaning",
+  "113": "maintenance",
+  "115": "occupied",
+  "118": "occupied",
+  "119": "needs_cleaning",
+};
 
 const guestNames = [
   "Miguel Ramos",
@@ -45,6 +58,21 @@ const guestNames = [
   "Rafael Lim",
   "Camille Ong",
 ];
+
+/** Local calendar day. `toISOString()` alone is still "yesterday" before 8 AM in Manila. */
+export function todayIso(): string {
+  return isoDaysFromNow(0);
+}
+
+/** "2026-12-30" → "Wed, Dec 30" */
+export function formatDay(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
 
 function isoDaysFromNow(days: number): string {
   const d = new Date();
@@ -74,7 +102,7 @@ export function buildDemoRooms(): RoomRecord[] {
     return {
       id: idx + 1,
       room_number: roomNumber,
-      status: statusCycle[idx % statusCycle.length],
+      status: sampleStatuses[roomNumber] ?? "ready",
       last_updated: new Date(Date.now() - idx * 30 * 60 * 1000).toISOString(),
       room_type_id: roomTypeId,
       floor,
@@ -139,7 +167,8 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
   occupied.forEach((room, idx) => {
     const roomType = ROOM_TYPES.find((t) => t.id === room.room_type_id)!;
     const checkIn = isoDaysFromNow(-1 - (idx % 2));
-    const checkOut = isoDaysFromNow(1 + (idx % 3));
+    // 0 = leaves today, so the demo always has someone to check out.
+    const checkOut = isoDaysFromNow((idx + 2) % 3);
     const nights = nightsBetween(checkIn, checkOut);
     const reservationId = idx + 1;
     const folioId = idx + 1;
@@ -177,11 +206,14 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
       created_at: new Date(Date.now() - (idx + 1) * 3600 * 1000).toISOString(),
     });
 
-    if (idx % 2 === 0) {
+    const paidInFull = idx % 3 === 0;
+    if (paidInFull || idx % 2 === 0) {
       payments.push({
         id: payments.length + 1,
         folio_id: folioId,
-        amount: Math.round(roomType.base_rate * 0.5),
+        amount: paidInFull
+          ? roomType.base_rate * nights
+          : Math.round(roomType.base_rate * 0.5),
         method: methods[idx % methods.length],
         paid_at: new Date(Date.now() - idx * 1800 * 1000).toISOString(),
       });

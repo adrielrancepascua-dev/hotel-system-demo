@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 interface OperationsPageLayoutProps {
-  subtitle: string;
+  subtitle?: string;
   maxWidthClass?: string;
   children: ReactNode;
   topSlot?: ReactNode;
@@ -16,12 +16,16 @@ export function OperationsPageLayout({
 }: OperationsPageLayoutProps) {
   return (
     <main id="main-content" className="hotel-page-enter">
-      <section
-        className={`mx-auto w-full px-3 pt-3 sm:px-6 sm:pt-5 ${maxWidthClass}`}
-      >
-        <p className="text-sm leading-relaxed text-muted">{subtitle}</p>
-        {topSlot}
-      </section>
+      {(subtitle || topSlot) && (
+        <section
+          className={`mx-auto w-full px-3 pt-3 sm:px-6 sm:pt-5 ${maxWidthClass}`}
+        >
+          {subtitle && (
+            <p className="text-sm leading-relaxed text-muted">{subtitle}</p>
+          )}
+          {topSlot}
+        </section>
+      )}
       {children}
     </main>
   );

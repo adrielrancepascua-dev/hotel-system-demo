@@ -23,7 +23,7 @@ import type {
   RoomStatus,
 } from "@/lib/types";
 
-const STORAGE_KEY = "demo-hotel-ph-state-v2";
+const STORAGE_KEY = "demo-hotel-ph-state-v3";
 const MAX_PHOTO_CHARS = 120_000;
 
 type DemoStoreValue = {
@@ -100,9 +100,7 @@ function loadState(): HotelState {
   }
 
   try {
-    const raw =
-      window.localStorage.getItem(STORAGE_KEY) ??
-      window.localStorage.getItem("demo-hotel-ph-state-v1");
+    const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return buildInitialHotelState();
     }

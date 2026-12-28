@@ -6,11 +6,11 @@ Built for **one person at the reception desk** — not for housekeeping on a tab
 
 ## How a real shift uses it
 
-1. **Check in** — tap a Ready room → guest name + nights (phone optional).
+1. **Check in** — tap an Available room → guest name + nights (phone optional).
 2. **During stay** — add charges (towels, late fee, minibar) on the folio from the same room panel.
-3. **Check out** — collect GCash/Maya/cash/card → room flips to **Dirty**. Radio HK.
-4. **When HK says done** — tap **Ready to sell**. No HK login required.
-5. **Shift handover** — Leaving today, unpaid balances, and dirty rooms are at the top of Front Desk.
+3. **Check out** — collect GCash/Maya/cash/card → room flips to **To clean**. Radio HK.
+4. **When HK says done** — tap **Room is clean**. No HK login required.
+5. **Shift handover** — room counts, who is leaving today, and guest requests are at the top of Front Desk. Each occupied room shows what is left to pay.
 
 ## Routes
 

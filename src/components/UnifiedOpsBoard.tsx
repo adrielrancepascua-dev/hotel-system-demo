@@ -17,7 +17,7 @@ import {
   requestTypeLabels,
   roomStatusStyles,
 } from "@/lib/constants";
-import { formatMoney } from "@/lib/demo";
+import { formatDay, formatMoney, todayIso } from "@/lib/demo";
 import {
   folioBalance,
   getActiveReservation,
@@ -26,17 +26,41 @@ import {
   getRoomType,
 } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
-import type { PaymentMethod, RoomStatus } from "@/lib/types";
+import type { PaymentMethod, RoomRecord, RoomStatus } from "@/lib/types";
 
-type DeskFilter = "all" | "sell" | "inhouse" | "dirty" | "ooo";
+type DeskFilter =
+  | "all"
+  | "available"
+  | "occupied"
+  | "clean"
+  | "broken"
+  | "leaving"
+  | "reserved";
 
-const summaryOrder: Array<{ key: RoomStatus; filter: DeskFilter }> = [
-  { key: "ready", filter: "sell" },
-  { key: "occupied", filter: "inhouse" },
-  { key: "needs_cleaning", filter: "dirty" },
-  { key: "cleaning", filter: "dirty" },
-  { key: "maintenance", filter: "ooo" },
+const statusTiles: Array<{
+  filter: DeskFilter;
+  label: string;
+  color: string;
+}> = [
+  {
+    filter: "available",
+    label: "Available",
+    color: "text-emerald-700 dark:text-emerald-400",
+  },
+  { filter: "occupied", label: "Occupied", color: "text-rose-700 dark:text-rose-400" },
+  { filter: "clean", label: "To clean", color: "text-amber-700 dark:text-amber-400" },
+  { filter: "broken", label: "Broken", color: "text-slate-600 dark:text-slate-300" },
 ];
+
+const filterTitles: Record<DeskFilter, string> = {
+  all: "All rooms",
+  available: "Available rooms",
+  occupied: "Occupied rooms",
+  clean: "Rooms to clean",
+  broken: "Broken rooms",
+  leaving: "Leaving today",
+  reserved: "Reserved rooms",
+};
 
 const quickCharges: Array<[string, number]> = [
   ["Extra towels", 150],
@@ -44,10 +68,6 @@ const quickCharges: Array<[string, number]> = [
   ["Minibar", 250],
   ["Laundry", 300],
 ];
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export function UnifiedOpsBoard() {
   const {
@@ -57,7 +77,6 @@ export function UnifiedOpsBoard() {
     checkOutGuest,
     addCharge,
     addPayment,
-    closeFolio,
     completeRequest,
     activateBookedReservation,
     cancelReservation,
@@ -88,41 +107,47 @@ export function UnifiedOpsBoard() {
 
   const today = todayIso();
 
-  const stats = useMemo(() => {
-    return state.rooms.reduce<Record<RoomStatus, number>>(
-      (acc, room) => {
-        acc[room.status] += 1;
-        return acc;
-      },
-      { occupied: 0, needs_cleaning: 0, cleaning: 0, ready: 0, maintenance: 0 },
-    );
-  }, [state.rooms]);
+  /** Every group a room belongs to. Tile counts and the list both read from this. */
+  const roomsByFilter = useMemo(() => {
+    const groups: Record<DeskFilter, RoomRecord[]> = {
+      all: state.rooms,
+      available: [],
+      occupied: [],
+      clean: [],
+      broken: [],
+      leaving: [],
+      reserved: [],
+    };
+    for (const room of state.rooms) {
+      if (room.status === "ready") {
+        const held = getBookedReservation(room.id, state.reservations);
+        groups[held ? "reserved" : "available"].push(room);
+      } else if (room.status === "occupied") {
+        groups.occupied.push(room);
+        const stay = getActiveReservation(room.id, state.reservations);
+        if (stay?.status === "checked_in" && stay.check_out_date <= today) {
+          groups.leaving.push(room);
+        }
+      } else if (room.status === "maintenance") {
+        groups.broken.push(room);
+      } else {
+        groups.clean.push(room);
+      }
+    }
+    return groups;
+  }, [state.rooms, state.reservations, today]);
 
-  const rooms = useMemo(() => {
-    const search = query.trim().toLowerCase();
-
-    return state.rooms.filter((room) => {
-      const matchesFilter =
-        filter === "all"
-          ? true
-          : filter === "sell"
-            ? room.status === "ready"
-            : filter === "inhouse"
-              ? room.status === "occupied"
-              : filter === "dirty"
-                ? room.status === "needs_cleaning" || room.status === "cleaning"
-                : room.status === "maintenance";
-
-      if (!matchesFilter) return false;
-      if (!search) return true;
-
-      const guest = getActiveReservation(room.id, state.reservations)?.guest_name ?? "";
-      return (
-        room.room_number.toLowerCase().includes(search) ||
-        guest.toLowerCase().includes(search)
-      );
-    });
-  }, [state.rooms, state.reservations, filter, query]);
+  // Searching always looks through every room, whichever group is open.
+  const search = query.trim().toLowerCase();
+  const rooms = search
+    ? state.rooms.filter((room) => {
+        const guest = getActiveReservation(room.id, state.reservations)?.guest_name ?? "";
+        return (
+          room.room_number.toLowerCase().includes(search) ||
+          guest.toLowerCase().includes(search)
+        );
+      })
+    : roomsByFilter[filter];
 
   const selectedRoom = state.rooms.find((r) => r.id === selectedRoomId) ?? null;
   const selectedType = selectedRoom
@@ -145,26 +170,10 @@ export function UnifiedOpsBoard() {
     ? state.charges.filter((c) => c.folio_id === activeFolio.id)
     : [];
 
-  const departingToday = useMemo(() => {
-    return state.reservations.filter(
-      (r) => r.status === "checked_in" && r.check_out_date <= today,
-    );
-  }, [state.reservations, today]);
-
-  const openBalances = useMemo(() => {
-    return state.folios
-      .filter((f) => f.status === "open")
-      .map((f) => ({
-        balance: folioBalance(f.id, state.charges, state.payments),
-        reservation: state.reservations.find((r) => r.id === f.reservation_id),
-      }))
-      .filter((row) => row.balance > 0 && row.reservation?.status === "checked_in");
-  }, [state.folios, state.charges, state.payments, state.reservations]);
-
-  const dirtyRooms = state.rooms.filter(
-    (r) => r.status === "needs_cleaning" || r.status === "cleaning",
-  );
   const pendingRequests = state.requests.filter((r) => r.status === "pending");
+  const roomRequests = selectedRoom
+    ? pendingRequests.filter((r) => r.room_number === selectedRoom.room_number)
+    : [];
 
   function clearRoomPanel() {
     setIsPanelClosing(true);
@@ -203,7 +212,7 @@ export function UnifiedOpsBoard() {
     const roomNumber = selectedRoom.room_number;
     checkOutGuest(selectedRoom.id, closeTheBill);
     setShowCharge(false);
-    notify(`Room ${roomNumber} checked out. It is now Dirty. Tell housekeeping.`);
+    notify(`Room ${roomNumber} checked out. Tell housekeeping to clean it.`);
     clearRoomPanel();
   }
 
@@ -213,8 +222,13 @@ export function UnifiedOpsBoard() {
     if (amount > 0) {
       addPayment(activeFolio.id, amount, payMethod);
     }
-    closeFolio(activeFolio.id);
-    finishCheckout(true);
+    // A part payment leaves the bill open so the rest still shows as unpaid.
+    finishCheckout(amount >= balance);
+  }
+
+  function toggleFilter(next: DeskFilter) {
+    setQuery("");
+    setFilter((current) => (current === next ? "all" : next));
   }
 
   if (!hydrated) {
@@ -222,93 +236,95 @@ export function UnifiedOpsBoard() {
   }
 
   const roomSelected = selectedRoom != null;
-  const unpaidTotal = openBalances.reduce((s, row) => s + row.balance, 0);
-  const leavingRooms = departingToday
-    .slice(0, 3)
-    .map((r) => state.rooms.find((x) => x.id === r.room_id)?.room_number)
-    .filter(Boolean)
-    .join(", ");
-
+  const roomNumbers = (list: RoomRecord[]) =>
+    list.map((room) => room.room_number).join(", ");
+  const { leaving, reserved } = roomsByFilter;
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-6 sm:py-5">
-      {/* Shift snapshot — hidden on mobile while a room is open */}
       <div
-        className={`grid grid-cols-3 gap-1.5 sm:gap-3 ${roomSelected ? "hidden lg:grid" : ""}`}
+        role="group"
+        aria-label="Show rooms by status"
+        className={`grid grid-cols-4 gap-2 sm:gap-3 ${roomSelected ? "hidden lg:grid" : ""}`}
       >
-        <article className="hotel-stat hotel-card-accent min-w-0 px-2 py-2 sm:px-5 sm:py-4">
-          <p className="hotel-label truncate">Leaving today</p>
-          <p className="hotel-stat-value mt-0.5 text-xl sm:mt-1 sm:text-[2rem]">
-            {departingToday.length}
-          </p>
-          <p className="mt-0.5 truncate text-[0.625rem] text-muted sm:mt-1 sm:text-xs">
-            {departingToday.length === 0 ? "None today" : leavingRooms || "Due today"}
-          </p>
-        </article>
-        <article className="hotel-stat hotel-card-accent min-w-0 px-2 py-2 sm:px-5 sm:py-4">
-          <p className="hotel-label truncate">Unpaid</p>
-          <p className="hotel-stat-value mt-0.5 truncate text-base leading-tight sm:mt-1 sm:text-[2rem]">
-            {formatMoney(unpaidTotal)}
-          </p>
-          <p className="mt-0.5 truncate text-[0.625rem] text-muted sm:mt-1 sm:text-xs">
-            {openBalances.length} open bill{openBalances.length === 1 ? "" : "s"}
-          </p>
-        </article>
-        <article className="hotel-stat hotel-card-accent min-w-0 px-2 py-2 sm:px-5 sm:py-4">
-          <p className="hotel-label truncate">Dirty</p>
-          <p className="hotel-stat-value mt-0.5 text-xl sm:mt-1 sm:text-[2rem]">
-            {dirtyRooms.length}
-          </p>
-          <p className="mt-0.5 truncate text-[0.625rem] text-muted sm:mt-1 sm:text-xs">
-            Tell housekeeping
-          </p>
-        </article>
+        {statusTiles.map(({ filter: tileFilter, label, color }) => {
+          const isActive = !search && filter === tileFilter;
+          return (
+            <button
+              key={tileFilter}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => toggleFilter(tileFilter)}
+              className={`hotel-card min-w-0 px-1 py-2.5 text-center sm:py-4 ${
+                isActive ? "border-gold ring-2 ring-gold" : ""
+              }`}
+            >
+              <span className={`block text-2xl font-bold leading-none sm:text-3xl ${color}`}>
+                {roomsByFilter[tileFilter].length}
+              </span>
+              <span className="mt-1.5 block text-xs font-semibold text-navy sm:text-sm">
+                {label}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {pendingRequests.length > 0 && (
-        <div className={`hotel-card p-3 sm:p-4 ${roomSelected ? "hidden lg:block" : ""}`}>
-          <div className="flex items-center justify-between gap-2">
-            <p className="hotel-label text-gold">
-              Guest requests · {pendingRequests.length}
-            </p>
-            <Link href="/requests" className="text-xs font-semibold text-gold underline">
-              See all
+      {(leaving.length > 0 || reserved.length > 0 || pendingRequests.length > 0) && (
+        <div
+          className={`hotel-card divide-y divide-border overflow-hidden ${roomSelected ? "hidden lg:block" : ""}`}
+        >
+          {leaving.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={!search && filter === "leaving"}
+              onClick={() => toggleFilter("leaving")}
+              className="hotel-row"
+            >
+              <span className="shrink-0 font-semibold">Leaving today</span>
+              <span className="hotel-row-detail">{roomNumbers(leaving)}</span>
+            </button>
+          )}
+          {reserved.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={!search && filter === "reserved"}
+              onClick={() => toggleFilter("reserved")}
+              className="hotel-row"
+            >
+              <span className="shrink-0 font-semibold">Reserved</span>
+              <span className="hotel-row-detail">{roomNumbers(reserved)}</span>
+            </button>
+          )}
+          {pendingRequests.length > 0 && (
+            <Link href="/requests" className="hotel-row">
+              <span className="shrink-0 font-semibold">Guest requests</span>
+              <span className="hotel-row-detail">{pendingRequests.length} waiting</span>
             </Link>
-          </div>
-          <ul className="mt-2 space-y-2">
-            {pendingRequests.slice(0, 2).map((request) => (
-              <li
-                key={request.id}
-                className="flex items-start gap-2 rounded-lg bg-cream px-2.5 py-2 sm:items-center sm:px-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-navy">
-                    Rm {request.room_number} · {requestTypeLabels[request.request_type]}
-                  </p>
-                  {request.notes ? (
-                    <p className="mt-0.5 line-clamp-1 text-xs text-muted">
-                      {request.notes}
-                    </p>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  className="hotel-btn hotel-btn-secondary min-h-9 shrink-0 px-2.5 text-xs"
-                  onClick={() => {
-                    completeRequest(request.id);
-                    notify(
-                      `Done: ${requestTypeLabels[request.request_type]} · Rm ${request.room_number}`,
-                    );
-                  }}
-                >
-                  Done
-                </button>
-              </li>
-            ))}
-          </ul>
+          )}
         </div>
       )}
 
-      <div className={roomSelected ? "hidden lg:block" : ""}>
+      <div className={`mt-1 ${roomSelected ? "hidden lg:block" : ""}`}>
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold leading-tight text-navy">
+              {search ? "Search results" : filterTitles[filter]}
+            </h2>
+            <p className="text-sm text-muted">Tap a room to open it.</p>
+          </div>
+          {(search || filter !== "all") && (
+            <button
+              type="button"
+              className="hotel-btn hotel-btn-secondary min-h-11 shrink-0"
+              onClick={() => {
+                setQuery("");
+                setFilter("all");
+              }}
+            >
+              Show all
+            </button>
+          )}
+        </div>
         <label htmlFor="room-search" className="sr-only">
           Search room number or guest name
         </label>
@@ -318,70 +334,9 @@ export function UnifiedOpsBoard() {
           inputMode="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search room number or guest name…"
-          className="hotel-input"
+          placeholder="Search room or guest name"
+          className="hotel-input mt-2"
         />
-      </div>
-
-      <div
-        role="group"
-        aria-label="Filter rooms"
-        className={`-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden ${
-          roomSelected ? "hidden lg:flex" : ""
-        }`}
-      >
-        {(
-          [
-            ["all", "All"],
-            ["sell", "Ready"],
-            ["inhouse", "In-house"],
-            ["dirty", "Dirty"],
-            ["ooo", "Broken"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={filter === key}
-            onClick={() => setFilter(key)}
-            className={`hotel-btn shrink-0 px-3 text-xs sm:px-5 sm:text-sm ${
-              filter === key ? "hotel-btn-gold" : "hotel-btn-secondary"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div
-        className={`grid grid-cols-5 gap-1.5 sm:gap-3 ${roomSelected ? "hidden lg:grid" : ""}`}
-      >
-        {summaryOrder.map(({ key, filter: chipFilter }) => {
-          const theme = roomStatusStyles[key];
-          return (
-            <button
-              key={key}
-              type="button"
-              aria-label={`${theme.label}: ${stats[key]} rooms. Tap to filter.`}
-              onClick={() => setFilter(chipFilter)}
-              className={`hotel-stat min-w-0 px-1.5 py-2 text-left transition hover:border-gold/50 sm:px-5 sm:py-4 ${
-                filter === chipFilter ? "border-gold/60 ring-1 ring-gold/40" : ""
-              }`}
-            >
-              <div className="flex items-center justify-center gap-1 sm:justify-start sm:gap-1.5">
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full sm:h-2 sm:w-2 ${theme.dot}`}
-                />
-                <p className="hotel-label truncate text-[0.5rem] sm:text-[0.6875rem]">
-                  {theme.shortLabel}
-                </p>
-              </div>
-              <p className="hotel-stat-value mt-1 text-center text-lg sm:mt-1 sm:text-left sm:text-[2rem]">
-                {stats[key]}
-              </p>
-            </button>
-          );
-        })}
       </div>
 
       <div className="grid gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -396,41 +351,70 @@ export function UnifiedOpsBoard() {
             <>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="hotel-label text-gold">Room actions</p>
-                  <h2 className="font-display mt-0.5 text-xl font-semibold text-navy sm:mt-1 sm:text-2xl">
+                  <h2 className="text-2xl font-bold text-navy">
                     Room {selectedRoom.room_number}
                   </h2>
+                  <p className="mt-0.5 text-sm text-muted">
+                    {bookedHold && selectedRoom.status === "ready"
+                      ? "Reserved"
+                      : roomStatusStyles[selectedRoom.status].label}
+                    {selectedType
+                      ? ` · ${selectedType.name}, ${formatMoney(selectedType.base_rate)} a night`
+                      : ""}
+                  </p>
                 </div>
                 <button
                   type="button"
-                  className="hotel-btn hotel-btn-secondary min-h-9 shrink-0 px-3 text-xs lg:hidden"
+                  className="hotel-btn hotel-btn-secondary min-h-11 shrink-0 px-4 text-sm lg:hidden"
                   onClick={clearRoomPanel}
                 >
                   Back
                 </button>
               </div>
-              <p className="mt-1 text-sm text-muted">
-                <span
-                  className={`mr-1.5 inline-block h-2 w-2 rounded-full ${roomStatusStyles[selectedRoom.status].dot}`}
-                />
-                {roomStatusStyles[selectedRoom.status].label}
-                {selectedType ? ` · ${selectedType.name}` : ""}
-              </p>
-
               {activeReservation?.status === "checked_in" && (
-                <div className="mt-3 rounded-lg bg-cream px-3 py-2 text-sm">
-                  <p className="font-semibold text-navy">{activeReservation.guest_name}</p>
-                  <p className="truncate text-muted">
-                    Leaves {activeReservation.check_out_date}
+                <div className="mt-4">
+                  <p className="text-lg font-semibold text-navy">
+                    {activeReservation.guest_name}
+                  </p>
+                  <p className="text-sm text-muted">
+                    {activeReservation.check_out_date <= today
+                      ? "Leaves today"
+                      : `Leaves ${formatDay(activeReservation.check_out_date)}`}
                     {activeReservation.phone ? ` · ${activeReservation.phone}` : ""}
                   </p>
                   {activeFolio && (
-                    <p className="mt-1 font-medium text-navy">
-                      Amount due {formatMoney(balance)}
+                    <p className="mt-2 text-lg font-bold text-navy">
+                      {balance > 0 ? `${formatMoney(balance)} to pay` : "Fully paid"}
                     </p>
                   )}
                 </div>
               )}
+
+              {selectedRoom.status === "occupied" &&
+                roomRequests.map((request) => (
+                  <div key={request.id} className="mt-3 flex items-center gap-3">
+                    <p className="min-w-0 flex-1 text-sm text-navy">
+                      <span className="font-semibold">
+                        Request: {requestTypeLabels[request.request_type]}
+                      </span>
+                      {request.notes && (
+                        <span className="block text-muted">{request.notes}</span>
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      className="hotel-btn hotel-btn-secondary min-h-11 shrink-0"
+                      onClick={() => {
+                        completeRequest(request.id);
+                        notify(
+                          `Done: ${requestTypeLabels[request.request_type]} · Room ${request.room_number}`,
+                        );
+                      }}
+                    >
+                      Done
+                    </button>
+                  </div>
+                ))}
 
               <div className="hotel-divider my-3" />
 
@@ -440,8 +424,8 @@ export function UnifiedOpsBoard() {
                     {bookedHold ? (
                       <>
                         <p className="rounded-lg bg-cream px-3 py-2 text-sm text-navy">
-                          Saved for <strong>{bookedHold.guest_name}</strong> · arriving{" "}
-                          {bookedHold.check_in_date}
+                          Reserved for <strong>{bookedHold.guest_name}</strong> · arriving{" "}
+                          {formatDay(bookedHold.check_in_date)}
                         </p>
                         <button
                           type="button"
@@ -454,7 +438,7 @@ export function UnifiedOpsBoard() {
                               );
                               clearRoomPanel();
                             } else {
-                              notify("Could not check in. Room must be Ready.", {
+                              notify("Could not check in. The room must be Available.", {
                                 tone: "error",
                               });
                             }
@@ -517,7 +501,6 @@ export function UnifiedOpsBoard() {
                       }}
                     >
                       Check out
-                      {balance > 0 ? ` · collect ${formatMoney(balance)}` : ""}
                     </button>
                     <button
                       type="button"
@@ -526,19 +509,6 @@ export function UnifiedOpsBoard() {
                     >
                       {showCharge ? "Hide charges" : "Add charge"}
                     </button>
-                    <button
-                      type="button"
-                      className="staff-mode-action staff-mode-action-secondary"
-                      onClick={() =>
-                        changeRoomStatus(
-                          selectedRoom.id,
-                          "maintenance",
-                          `Room ${selectedRoom.room_number} marked broken`,
-                        )
-                      }
-                    >
-                      Mark as broken
-                    </button>
                   </>
                 )}
 
@@ -546,8 +516,7 @@ export function UnifiedOpsBoard() {
                   selectedRoom.status === "cleaning") && (
                   <>
                     <p className="rounded-lg border border-amber-300/50 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
-                      Call or text housekeeping. When they say it&apos;s finished, tap
-                      Ready to sell.
+                      Tell housekeeping. When they finish, tap the button below.
                     </p>
                     <button
                       type="button"
@@ -556,11 +525,11 @@ export function UnifiedOpsBoard() {
                         changeRoomStatus(
                           selectedRoom.id,
                           "ready",
-                          `Room ${selectedRoom.room_number} is ready to sell`,
+                          `Room ${selectedRoom.room_number} is available`,
                         )
                       }
                     >
-                      Ready to sell
+                      Room is clean
                     </button>
                     {selectedRoom.status === "needs_cleaning" && (
                       <button
@@ -574,7 +543,7 @@ export function UnifiedOpsBoard() {
                           )
                         }
                       >
-                        Cleaning now
+                        Cleaning has started
                       </button>
                     )}
                     <button
@@ -602,11 +571,11 @@ export function UnifiedOpsBoard() {
                         changeRoomStatus(
                           selectedRoom.id,
                           "ready",
-                          `Room ${selectedRoom.room_number} is back on sale`,
+                          `Room ${selectedRoom.room_number} is available again`,
                         )
                       }
                     >
-                      Ready to sell
+                      Room is fixed
                     </button>
                     <button
                       type="button"
@@ -619,7 +588,7 @@ export function UnifiedOpsBoard() {
                         )
                       }
                     >
-                      Needs cleaning first
+                      Fixed, but needs cleaning
                     </button>
                   </>
                 )}
@@ -654,7 +623,7 @@ export function UnifiedOpsBoard() {
                       </button>
                     ))}
                   </div>
-                  <label className="sr-only" htmlFor="charge-desc">
+                  <label className="hotel-label block" htmlFor="charge-desc">
                     What is the charge for
                   </label>
                   <input
@@ -664,7 +633,7 @@ export function UnifiedOpsBoard() {
                     className="hotel-input text-sm"
                     placeholder="What for?"
                   />
-                  <label className="sr-only" htmlFor="charge-amount">
+                  <label className="hotel-label block" htmlFor="charge-amount">
                     Amount in pesos
                   </label>
                   <input
@@ -695,12 +664,12 @@ export function UnifiedOpsBoard() {
                       ))}
                     </ul>
                   )}
-                  <p className="font-display text-2xl font-semibold text-navy">
-                    {formatMoney(balance)} due
+                  <p className="text-2xl font-bold text-navy">
+                    {formatMoney(balance)} to pay
                   </p>
                   {balance > 0 ? (
                     <>
-                      <label className="sr-only" htmlFor="pay-amount">
+                      <label className="hotel-label mb-1 block" htmlFor="pay-amount">
                         Amount received
                       </label>
                       <input
@@ -713,8 +682,8 @@ export function UnifiedOpsBoard() {
                         className="hotel-input"
                         placeholder="Amount received"
                       />
-                      <label className="sr-only" htmlFor="pay-method">
-                        Payment method
+                      <label className="hotel-label mb-1 block" htmlFor="pay-method">
+                        Paid with
                       </label>
                       <select
                         id="pay-method"
@@ -741,30 +710,30 @@ export function UnifiedOpsBoard() {
                       type="button"
                       className="staff-mode-action staff-mode-action-primary"
                       onClick={() => {
-                        closeFolio(activeFolio.id);
                         finishCheckout(true);
                       }}
                     >
                       Check out now
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="staff-mode-action staff-mode-action-secondary"
-                    onClick={() => {
-                      if (
-                        balance > 0 &&
-                        !window.confirm(
-                          `${formatMoney(balance)} is still unpaid. Check out anyway and collect later?`,
-                        )
-                      ) {
-                        return;
-                      }
-                      finishCheckout(false);
-                    }}
-                  >
-                    Check out, pay bill later
-                  </button>
+                  {balance > 0 && (
+                    <button
+                      type="button"
+                      className="staff-mode-action staff-mode-action-secondary"
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `${formatMoney(balance)} is still unpaid. Check out anyway and collect later?`,
+                          )
+                        ) {
+                          return;
+                        }
+                        finishCheckout(false);
+                      }}
+                    >
+                      Check out, pay bill later
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="min-h-11 w-full text-sm text-muted underline"
@@ -778,7 +747,7 @@ export function UnifiedOpsBoard() {
               {activeFolio && checkoutStep === "idle" && (
                 <Link
                   href={`/billing/${activeFolio.id}`}
-                  className="mt-3 block text-center text-xs font-semibold text-gold underline"
+                  className="mt-2 flex min-h-11 items-center justify-center text-sm font-semibold text-gold underline"
                 >
                   View full receipt
                 </Link>
@@ -794,7 +763,7 @@ export function UnifiedOpsBoard() {
             </>
           ) : (
             <div className="py-8 text-center">
-              <p className="font-display text-lg text-navy">Pick a room</p>
+              <p className="text-lg font-bold text-navy">Pick a room</p>
               <p className="mt-2 text-sm text-muted">
                 Tap any room to check a guest in or out, add a charge, or change its
                 status.
@@ -811,21 +780,12 @@ export function UnifiedOpsBoard() {
         >
           {rooms.length === 0 ? (
             <div className="hotel-card col-span-full py-10 text-center">
-              <p className="font-display text-lg text-navy">No rooms found</p>
+              <p className="text-lg font-bold text-navy">No rooms here</p>
               <p className="mt-1 text-sm text-muted">
                 {query
                   ? "Try a different room number or name."
-                  : "Tap All to see every room again."}
+                  : "Tap Show all to see every room again."}
               </p>
-              {query && (
-                <button
-                  type="button"
-                  className="hotel-btn hotel-btn-secondary mt-3"
-                  onClick={() => setQuery("")}
-                >
-                  Clear search
-                </button>
-              )}
             </div>
           ) : (
             rooms.map((room, index) => {
@@ -842,6 +802,24 @@ export function UnifiedOpsBoard() {
                 ? folioBalance(folio.id, state.charges, state.payments)
                 : 0;
 
+              const leavesToday =
+                reservation?.status === "checked_in" && reservation.check_out_date <= today;
+              const [line, detail] = reservation
+                ? [
+                    reservation.guest_name,
+                    held
+                      ? `Arrives ${formatDay(reservation.check_in_date)}`
+                      : due > 0
+                        ? `${formatMoney(due)} to pay`
+                        : "Fully paid",
+                  ]
+                : [
+                    type?.name ?? "Room",
+                    room.status === "ready"
+                      ? `${formatMoney(type?.base_rate ?? 0)} a night`
+                      : null,
+                  ];
+
               return (
                 <button
                   key={room.id}
@@ -855,39 +833,37 @@ export function UnifiedOpsBoard() {
                   }}
                   aria-pressed={isSelected}
                   aria-label={`Room ${room.room_number}, ${type?.name ?? "room"}, ${
-                    held ? "saved for a booking" : theme.label
+                    held ? "Reserved" : theme.label
                   }`}
-                  className={`staff-mode-card min-h-24 w-full rounded-md border p-2.5 text-left transition-[border-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60 active:opacity-90 sm:min-h-32 sm:p-4 [@media(hover:hover)]:hover:border-gold/50 ${theme.card} ${
+                  className={`staff-mode-card flex w-full flex-col rounded-lg border p-3 text-left transition-[border-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60 active:opacity-90 sm:p-4 [@media(hover:hover)]:hover:border-gold/50 ${
+                    held
+                      ? "border-sky-300 bg-sky-50 dark:border-sky-900 dark:bg-sky-950/40"
+                      : theme.card
+                  } ${
                     isSelected ? "ring-2 ring-gold/60" : ""
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-1">
-                    <p className="hotel-label truncate text-muted">
-                      {type?.name ?? "Room"}
-                    </p>
+                  <span className="flex w-full items-center justify-between gap-1">
+                    <span className="text-2xl font-bold leading-none tabular-nums text-navy">
+                      {room.room_number}
+                    </span>
                     <span
-                      className={`mt-0.5 h-2 w-2 shrink-0 rounded-full sm:h-2.5 sm:w-2.5 ${theme.dot}`}
-                    />
-                  </div>
-                  <p className="font-display mt-0.5 text-xl font-semibold text-navy sm:text-3xl">
-                    {room.room_number}
-                  </p>
-                  <span
-                    className={`staff-mode-badge mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[0.625rem] sm:mt-2 sm:px-2.5 sm:text-xs ${
-                      held
-                        ? "bg-navy-deep/90 text-white dark:bg-gold/20 dark:text-gold-light"
-                        : theme.badge
-                    }`}
-                  >
-                    {held ? "Saved" : theme.shortLabel}
+                      className={`staff-mode-badge rounded-full px-2.5 ${
+                        held ? "bg-sky-700 text-white" : theme.badge
+                      }`}
+                    >
+                      {held ? "Reserved" : theme.shortLabel}
+                    </span>
                   </span>
-                  <p className="mt-1.5 truncate text-[0.6875rem] text-muted sm:mt-2 sm:text-xs">
-                    {reservation
-                      ? `${held ? "For " : ""}${reservation.guest_name}${due > 0 ? ` · ${formatMoney(due)}` : ""}`
-                      : room.status === "ready"
-                        ? `${formatMoney(type?.base_rate ?? 0)}/night`
-                        : "—"}
-                  </p>
+                  <span className="mt-2 block w-full truncate text-sm font-medium text-navy">
+                    {line}
+                  </span>
+                  {detail && <span className="block text-sm text-muted">{detail}</span>}
+                  {leavesToday && (
+                    <span className="block text-sm font-semibold text-navy">
+                      Leaves today
+                    </span>
+                  )}
                 </button>
               );
             })

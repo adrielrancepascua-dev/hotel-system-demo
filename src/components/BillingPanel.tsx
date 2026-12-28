@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { useToast } from "@/components/Toast";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
-import { formatMoney } from "@/lib/demo";
+import { formatDay, formatMoney } from "@/lib/demo";
 import { folioBalance } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
 import type { ChargeCategory, FolioStatus, PaymentMethod } from "@/lib/types";
@@ -120,11 +120,11 @@ export function BillingPanel() {
                   {reservation.guest_name}
                 </h3>
                 <p className="mt-1 text-sm text-muted">
-                  Room {room?.room_number ?? "?"} · {reservation.check_in_date} →{" "}
-                  {reservation.check_out_date}
+                  Room {room?.room_number ?? "?"} · {formatDay(reservation.check_in_date)} →{" "}
+                  {formatDay(reservation.check_out_date)}
                 </p>
               </div>
-              <div className="text-right">
+              <div className="sm:text-right">
                 <p className="hotel-label">Balance</p>
                 <p className="hotel-stat-value">{formatMoney(balance)}</p>
               </div>

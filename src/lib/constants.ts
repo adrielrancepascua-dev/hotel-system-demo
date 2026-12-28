@@ -5,59 +5,57 @@ import type {
   RoomStatus,
 } from "@/lib/types";
 
-/** Desk-facing status labels — notebook language, not task-dispatch */
+/**
+ * Desk-facing status labels in plain words. The two cleaning states share one
+ * colour on purpose: to the desk they both mean "can't give this room out yet".
+ */
 export const roomStatusStyles: Record<
   RoomStatus,
-  { card: string; badge: string; label: string; shortLabel: string; dot: string }
+  { card: string; badge: string; label: string; shortLabel: string }
 > = {
   ready: {
-    card: "bg-emerald-50/80 border-emerald-300/70 dark:bg-emerald-950/25 dark:border-emerald-700/50",
-    badge: "bg-emerald-600/90 text-white dark:bg-emerald-700",
-    label: "Ready to sell",
-    shortLabel: "Ready",
-    dot: "bg-emerald-500",
+    card: "bg-emerald-50 border-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800",
+    badge: "bg-emerald-700 text-white",
+    label: "Available",
+    shortLabel: "Available",
   },
   occupied: {
-    card: "bg-rose-50/80 border-rose-300/70 dark:bg-rose-950/25 dark:border-rose-700/50",
-    badge: "bg-rose-600/90 text-white dark:bg-rose-700",
+    card: "bg-rose-50 border-rose-300 dark:bg-rose-950/40 dark:border-rose-900",
+    badge: "bg-rose-700 text-white",
     label: "Occupied",
-    shortLabel: "In",
-    dot: "bg-rose-500",
-  },
-  cleaning: {
-    card: "bg-amber-50/80 border-amber-300/70 dark:bg-amber-950/25 dark:border-amber-700/50",
-    badge: "bg-amber-600/90 text-white dark:bg-amber-700",
-    label: "Being cleaned",
-    shortLabel: "Cleaning",
-    dot: "bg-amber-500",
+    shortLabel: "Occupied",
   },
   needs_cleaning: {
-    card: "bg-orange-50/80 border-orange-300/70 dark:bg-orange-950/25 dark:border-orange-700/50",
-    badge: "bg-orange-600/90 text-white dark:bg-orange-700",
-    label: "Dirty. Call housekeeping",
-    shortLabel: "Dirty",
-    dot: "bg-orange-500",
+    card: "bg-amber-50 border-amber-300 dark:bg-amber-950/40 dark:border-amber-900",
+    badge: "bg-amber-400 text-amber-950",
+    label: "Needs cleaning",
+    shortLabel: "To clean",
+  },
+  cleaning: {
+    card: "bg-amber-50 border-amber-300 dark:bg-amber-950/40 dark:border-amber-900",
+    badge: "bg-amber-400 text-amber-950",
+    label: "Being cleaned now",
+    shortLabel: "Cleaning",
   },
   maintenance: {
-    card: "bg-sky-50/80 border-sky-300/70 dark:bg-sky-950/25 dark:border-sky-700/50",
-    badge: "bg-sky-600/90 text-white dark:bg-sky-700",
-    label: "Broken / can't sell",
+    card: "bg-slate-100 border-slate-300 dark:bg-slate-800/40 dark:border-slate-700",
+    badge: "bg-slate-600 text-white",
+    label: "Broken, not for rent",
     shortLabel: "Broken",
-    dot: "bg-sky-500",
   },
 };
 
 export const roomStatusLabels: Record<RoomStatus, string> = {
-  ready: "Ready to sell",
+  ready: "Available",
   occupied: "Occupied",
   cleaning: "Being cleaned",
-  needs_cleaning: "Dirty",
+  needs_cleaning: "Needs cleaning",
   maintenance: "Broken",
 };
 
 export const reservationStatusLabels: Record<ReservationStatus, string> = {
   booked: "Booked",
-  checked_in: "In-house",
+  checked_in: "Staying now",
   checked_out: "Checked out",
   cancelled: "Cancelled",
 };

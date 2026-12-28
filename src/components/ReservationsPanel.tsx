@@ -7,7 +7,7 @@ import { CheckInModal } from "@/components/CheckInModal";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
 import { reservationSourceLabels, reservationStatusLabels } from "@/lib/constants";
-import { formatMoney } from "@/lib/demo";
+import { formatDay, formatMoney } from "@/lib/demo";
 import { folioBalance, getFolioForReservation, getRoomType } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
 import type { ReservationStatus } from "@/lib/types";
@@ -15,7 +15,7 @@ import type { ReservationStatus } from "@/lib/types";
 const statusFilters: Array<{ key: ReservationStatus | "all"; label: string }> = [
   { key: "all", label: "All" },
   { key: "booked", label: "Booked" },
-  { key: "checked_in", label: "In-house" },
+  { key: "checked_in", label: "Staying now" },
   { key: "checked_out", label: "Checked out" },
   { key: "cancelled", label: "Cancelled" },
 ];
@@ -111,7 +111,7 @@ export function ReservationsPanel() {
 
           {readyRooms.length === 0 && (
             <p className="mt-3 text-sm text-muted">
-              No free rooms right now. Mark a room Ready on Front Desk first.
+              No free rooms right now. Mark a room as clean on Front Desk first.
             </p>
           )}
 
@@ -200,7 +200,7 @@ export function ReservationsPanel() {
                   </span>
                 </div>
                 <p className="mt-3 text-sm text-muted">
-                  {reservation.check_in_date} → {reservation.check_out_date}
+                  {formatDay(reservation.check_in_date)} → {formatDay(reservation.check_out_date)}
                 </p>
                 <p className="mt-1 truncate text-sm text-muted">
                   {formatMoney(reservation.nightly_rate)}/night
@@ -224,7 +224,7 @@ export function ReservationsPanel() {
                         notify(
                           ok
                             ? `${reservation.guest_name} checked in · Room ${room.room_number}`
-                            : "Could not check in. Room must be Ready.",
+                            : "Could not check in. The room must be Available.",
                           { tone: ok ? "success" : "error" },
                         );
                       }}

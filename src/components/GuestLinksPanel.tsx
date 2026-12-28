@@ -5,7 +5,6 @@ import Link from "next/link";
 
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
-import { roomStatusStyles } from "@/lib/constants";
 import { getRoomType } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
 
@@ -59,7 +58,6 @@ export function GuestLinksPanel() {
       >
         {rooms.map((room, index) => {
           const type = getRoomType(room, state.roomTypes);
-          const theme = roomStatusStyles[room.status];
           return (
             <article
               key={room.id}
@@ -67,12 +65,7 @@ export function GuestLinksPanel() {
               className="hotel-card flex items-center justify-between gap-3 p-3 sm:p-4"
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${theme.dot}`} />
-                  <p className="hotel-label truncate text-muted">
-                    {type?.name ?? "Room"}
-                  </p>
-                </div>
+                <p className="hotel-label truncate text-muted">{type?.name ?? "Room"}</p>
                 <p className="font-display text-2xl font-semibold text-navy">
                   {room.room_number}
                 </p>

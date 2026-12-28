@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { paymentMethodLabels } from "@/lib/constants";
-import { formatMoney } from "@/lib/demo";
+import { formatDay, formatMoney } from "@/lib/demo";
 import { folioBalance } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
 
@@ -77,7 +77,7 @@ export default function FolioReceiptPage({
               <div>
                 <dt className="hotel-label">Stay</dt>
                 <dd className="text-navy">
-                  {reservation.check_in_date} → {reservation.check_out_date}
+                  {formatDay(reservation.check_in_date)} → {formatDay(reservation.check_out_date)}
                 </dd>
               </div>
               <div>

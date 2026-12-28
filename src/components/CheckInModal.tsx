@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { reservationSourceLabels } from "@/lib/constants";
-import { formatMoney } from "@/lib/demo";
+import { formatDay, formatMoney, todayIso } from "@/lib/demo";
 import { useDemoStore } from "@/lib/store/DemoStore";
 import type { ReservationSource } from "@/lib/types";
 
@@ -15,10 +15,6 @@ type CheckInModalProps = {
   onSuccess?: () => void;
   mode?: "check_in" | "book";
 };
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 /** Matches --motion-fast so the dialog unmounts as its exit animation ends. */
 const EXIT_MS = 160;
@@ -100,7 +96,7 @@ export function CheckInModal({
     } else {
       const result = checkInGuest(input);
       if (!result) {
-        setError("Room must be Ready and not held for another guest.");
+        setError("This room must be Available and not reserved for another guest.");
         return;
       }
     }
@@ -127,10 +123,10 @@ export function CheckInModal({
       >
         <p className="hotel-label text-gold">Room {roomNumber}</p>
         <h2 id="checkin-title" className="font-display mt-1 text-2xl font-semibold text-navy">
-          {mode === "book" ? "New booking" : "Quick check-in"}
+          {mode === "book" ? "New booking" : "Check in guest"}
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Name + nights is enough for walk-ins. Add contact if you want.
+          Only the name and number of nights are needed.
         </p>
         <div className="hotel-divider my-4" />
 
@@ -198,21 +194,8 @@ export function CheckInModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {[1, 2, 3, 7].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setNights(n)}
-                className={`hotel-btn ${nights === n ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
-              >
-                {n} night{n > 1 ? "s" : ""}
-              </button>
-            ))}
-          </div>
-
           <p className="rounded-lg bg-cream px-3 py-2.5 text-sm text-navy">
-            Out <strong>{checkOutDate}</strong> ·{" "}
+            Leaves <strong>{formatDay(checkOutDate)}</strong> ·{" "}
             <strong>{formatMoney(nightlyRate * nights)}</strong> room charge
             <span className="text-muted"> · {formatMoney(nightlyRate)}/night</span>
           </p>

@@ -1,288 +1,253 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useState } from "react";
 import Link from "next/link";
 
-import { useToast } from "@/components/Toast";
+import { ChargeForm, PaymentForm } from "@/components/BillForms";
+import { FilterTiles } from "@/components/FilterTiles";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
-import { formatDay, formatMoney } from "@/lib/demo";
+import { useToast } from "@/components/Toast";
+import { paymentMethodLabels } from "@/lib/constants";
+import { formatDay, formatMoney, todayIso } from "@/lib/demo";
 import { folioBalance } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
-import type { ChargeCategory, FolioStatus, PaymentMethod } from "@/lib/types";
-import { paymentMethodLabels } from "@/lib/constants";
+
+type BillFilter = "unpaid" | "paid";
 
 export function BillingPanel() {
   const { state, hydrated, addCharge, addPayment, closeFolio } = useDemoStore();
   const { notify } = useToast();
-  const [statusFilter, setStatusFilter] = useState<FolioStatus | "all">("open");
-  const [selectedFolioId, setSelectedFolioId] = useState<number | null>(null);
-  const [chargeDesc, setChargeDesc] = useState("Minibar / snacks");
-  const [chargeAmount, setChargeAmount] = useState(250);
-  const [chargeCategory, setChargeCategory] = useState<ChargeCategory>("fnb");
-  const [payAmount, setPayAmount] = useState(0);
-  const [payMethod, setPayMethod] = useState<PaymentMethod>("gcash");
-
-  const folios = useMemo(() => {
-    const list =
-      statusFilter === "all"
-        ? state.folios
-        : state.folios.filter((f) => f.status === statusFilter);
-    return [...list].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-    );
-  }, [state.folios, statusFilter]);
-
-  const selected = state.folios.find((f) => f.id === selectedFolioId) ?? folios[0] ?? null;
-  const reservation = selected
-    ? state.reservations.find((r) => r.id === selected.reservation_id)
-    : null;
-  const room = reservation
-    ? state.rooms.find((r) => r.id === reservation.room_id)
-    : null;
-  const charges = selected
-    ? state.charges.filter((c) => c.folio_id === selected.id)
-    : [];
-  const payments = selected
-    ? state.payments.filter((p) => p.folio_id === selected.id)
-    : [];
-  const balance = selected
-    ? folioBalance(selected.id, state.charges, state.payments)
-    : 0;
+  const [filter, setFilter] = useState<BillFilter>("unpaid");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [openForm, setOpenForm] = useState<"pay" | "charge" | null>(null);
 
   if (!hydrated) {
     return <PanelSkeleton label="Loading bills" />;
   }
 
+  const today = todayIso();
+  const bills = state.folios.flatMap((folio) => {
+    const reservation = state.reservations.find((r) => r.id === folio.reservation_id);
+    if (!reservation) return [];
+    return [
+      {
+        folio,
+        reservation,
+        roomNumber:
+          state.rooms.find((r) => r.id === reservation.room_id)?.room_number ?? "?",
+        balance: folioBalance(folio.id, state.charges, state.payments),
+      },
+    ];
+  });
+  // Whoever leaves first is who the desk needs to collect from first.
+  const unpaid = bills
+    .filter((bill) => bill.balance > 0)
+    .sort((a, b) =>
+      a.reservation.check_out_date.localeCompare(b.reservation.check_out_date),
+    );
+  const paid = bills
+    .filter((bill) => bill.balance <= 0)
+    .sort((a, b) => b.folio.created_at.localeCompare(a.folio.created_at));
+  const visible = filter === "unpaid" ? unpaid : paid;
+  const unpaidTotal = unpaid.reduce((sum, bill) => sum + bill.balance, 0);
+
+  const selected = bills.find((bill) => bill.folio.id === selectedId) ?? null;
+  const charges = selected
+    ? state.charges.filter((c) => c.folio_id === selected.folio.id)
+    : [];
+  const payments = selected
+    ? state.payments.filter((p) => p.folio_id === selected.folio.id)
+    : [];
+
+  function openBill(id: number | null) {
+    setSelectedId(id);
+    setOpenForm(null);
+    // On phones the bill replaces the list, so start it from the top.
+    if (window.matchMedia("(max-width: 1023px)").matches) window.scrollTo(0, 0);
+  }
+
   return (
     <section className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-6 sm:py-5">
-      <div
-        role="group"
-        aria-label="Filter bills"
-        className="mb-4 flex gap-2 overflow-x-auto pb-1 sm:mb-5 sm:flex-wrap sm:overflow-visible sm:pb-0"
-      >
-        {(["open", "closed", "all"] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={statusFilter === key}
-            onClick={() => setStatusFilter(key)}
-            className={`hotel-btn shrink-0 ${statusFilter === key ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
-          >
-            {key === "all" ? "All bills" : key === "open" ? "Open" : "Closed"}
-          </button>
-        ))}
-      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className={selected ? "hidden lg:block" : ""}>
+          <FilterTiles
+            label="Show bills"
+            active={filter}
+            onSelect={setFilter}
+            tiles={[
+              {
+                key: "unpaid",
+                label: "To pay",
+                count: unpaid.length,
+                color: "text-rose-700 dark:text-rose-400",
+              },
+              {
+                key: "paid",
+                label: "Fully paid",
+                count: paid.length,
+                color: "text-emerald-700 dark:text-emerald-400",
+              },
+            ]}
+          />
 
-      <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)]">
-        <div
-          style={{ "--stagger-step": "20ms" } as CSSProperties}
-          className="hotel-stagger flex gap-2 overflow-x-auto pb-1 lg:block lg:space-y-2 lg:overflow-visible lg:pb-0"
-        >
-          {folios.length === 0 ? (
-            <p className="text-sm text-muted">No bills in this filter.</p>
+          <h2 className="mt-4 text-lg font-bold leading-tight text-navy">
+            {filter === "unpaid"
+              ? `${formatMoney(unpaidTotal)} left to collect`
+              : "Fully paid bills"}
+          </h2>
+          <p className="text-sm text-muted">Tap a guest to open the bill.</p>
+
+          {visible.length === 0 ? (
+            <p className="hotel-card mt-3 px-4 py-8 text-center text-muted">
+              {filter === "unpaid" ? "Everyone has paid." : "No paid bills yet."}
+            </p>
           ) : (
-            folios.map((folio, index) => {
-              const res = state.reservations.find((r) => r.id === folio.reservation_id);
-              const bal = folioBalance(folio.id, state.charges, state.payments);
-              const active = (selected?.id ?? null) === folio.id;
-              return (
+            <div className="hotel-card mt-3 divide-y divide-border overflow-hidden">
+              {visible.map((bill) => (
                 <button
-                  key={folio.id}
+                  key={bill.folio.id}
                   type="button"
-                  style={{ "--i": index } as CSSProperties}
-                  onClick={() => setSelectedFolioId(folio.id)}
-                  className={`min-w-[11rem] shrink-0 rounded-md border p-3 text-left transition-[border-color,background-color] duration-150 lg:min-w-0 lg:w-full ${
-                    active
-                      ? "border-gold bg-gold-muted/40"
-                      : "border-border bg-surface-elevated [@media(hover:hover)]:hover:border-gold/50"
-                  }`}
+                  aria-pressed={bill.folio.id === selectedId}
+                  onClick={() => openBill(bill.folio.id)}
+                  className="hotel-row text-left"
                 >
-                  <p className="truncate font-medium text-navy">{res?.guest_name ?? "Guest"}</p>
-                  <p className="text-xs text-muted">
-                    Bill #{folio.id} · {folio.status === "open" ? "Open" : "Closed"} ·{" "}
-                    {formatMoney(bal)} due
-                  </p>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">
+                      {bill.reservation.guest_name}
+                    </span>
+                    <span className="block text-sm text-muted">
+                      Room {bill.roomNumber} ·{" "}
+                      {bill.reservation.status === "checked_out"
+                        ? "Checked out"
+                        : bill.reservation.check_out_date <= today
+                          ? "Leaves today"
+                          : `Leaves ${formatDay(bill.reservation.check_out_date)}`}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-semibold">
+                    {bill.balance > 0 ? formatMoney(bill.balance) : "Paid"}
+                  </span>
                 </button>
-              );
-            })
+              ))}
+            </div>
           )}
         </div>
 
-        {selected && reservation ? (
-          <div
-            key={selected.id}
-            className="hotel-card hotel-card-accent hotel-animate-fade p-5"
+        {selected ? (
+          <article
+            key={selected.folio.id}
+            aria-label={`Bill for ${selected.reservation.guest_name}`}
+            className="hotel-card hotel-animate-fade h-fit p-4 sm:p-5 lg:sticky lg:top-20"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="hotel-label text-gold">Bill #{selected.id}</p>
-                <h3 className="font-display mt-1 text-2xl font-semibold text-navy">
-                  {reservation.guest_name}
-                </h3>
-                <p className="mt-1 text-sm text-muted">
-                  Room {room?.room_number ?? "?"} · {formatDay(reservation.check_in_date)} →{" "}
-                  {formatDay(reservation.check_out_date)}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-2xl font-bold text-navy">
+                  {selected.reservation.guest_name}
+                </h2>
+                <p className="mt-0.5 text-sm text-muted">
+                  Room {selected.roomNumber} ·{" "}
+                  {formatDay(selected.reservation.check_in_date)} to{" "}
+                  {formatDay(selected.reservation.check_out_date)}
                 </p>
               </div>
-              <div className="sm:text-right">
-                <p className="hotel-label">Balance</p>
-                <p className="hotel-stat-value">{formatMoney(balance)}</p>
-              </div>
+              <button
+                type="button"
+                className="hotel-btn hotel-btn-secondary min-h-11 shrink-0"
+                onClick={() => openBill(null)}
+              >
+                Back
+              </button>
             </div>
 
-            <div className="hotel-divider my-4" />
-
-            <h4 className="hotel-label">Charges</h4>
-            <ul className="mt-2 space-y-2">
+            <ul className="mt-4 divide-y divide-border border-y border-border text-sm text-navy">
               {charges.map((charge) => (
+                <li key={`c${charge.id}`} className="flex justify-between gap-3 py-2.5">
+                  <span>{charge.description}</span>
+                  <span className="shrink-0">{formatMoney(charge.amount)}</span>
+                </li>
+              ))}
+              {payments.map((payment) => (
                 <li
-                  key={charge.id}
-                  className="flex justify-between rounded-lg bg-cream px-3 py-2 text-sm"
+                  key={`p${payment.id}`}
+                  className="flex justify-between gap-3 py-2.5 text-emerald-700 dark:text-emerald-400"
                 >
-                  <span className="text-navy">
-                    {charge.description}{" "}
-                    <span className="text-muted">({charge.category})</span>
-                  </span>
-                  <span className="font-medium text-navy">{formatMoney(charge.amount)}</span>
+                  <span>Paid with {paymentMethodLabels[payment.method]}</span>
+                  <span className="shrink-0">−{formatMoney(payment.amount)}</span>
                 </li>
               ))}
             </ul>
 
-            <h4 className="hotel-label mt-5">Payments</h4>
-            {payments.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">No payments yet.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {payments.map((payment) => (
-                  <li
-                    key={payment.id}
-                    className="flex justify-between rounded-lg bg-cream px-3 py-2 text-sm"
-                  >
-                    <span className="text-navy">
-                      {paymentMethodLabels[payment.method]} ·{" "}
-                      {new Date(payment.paid_at).toLocaleString("en-PH")}
-                    </span>
-                    <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                      −{formatMoney(payment.amount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <p className="mt-3 text-2xl font-bold text-navy">
+              {selected.balance > 0
+                ? `${formatMoney(selected.balance)} to pay`
+                : "Fully paid"}
+            </p>
 
-            {selected.status === "open" && (
-              <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                <form
-                  className="space-y-2 rounded-xl border border-border p-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (chargeAmount <= 0) return;
-                    addCharge(selected.id, chargeDesc, chargeAmount, chargeCategory);
-                    notify(`Added ${formatMoney(chargeAmount)} to bill #${selected.id}`);
-                  }}
-                >
-                  <p className="hotel-label">Add charge</p>
-                  <input
-                    value={chargeDesc}
-                    onChange={(e) => setChargeDesc(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                    placeholder="Description"
-                  />
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={chargeAmount}
-                      onChange={(e) => setChargeAmount(Number(e.target.value))}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                    />
-                    <select
-                      value={chargeCategory}
-                      onChange={(e) => setChargeCategory(e.target.value as ChargeCategory)}
-                      className="rounded-lg border border-border bg-surface px-2 py-2 text-sm"
-                    >
-                      <option value="room">Room</option>
-                      <option value="fnb">F&B</option>
-                      <option value="service">Service</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </div>
-                  <button type="submit" className="hotel-btn hotel-btn-secondary w-full">
-                    Post charge
-                  </button>
-                </form>
-
-                <form
-                  className="space-y-2 rounded-xl border border-border p-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const amount = payAmount > 0 ? payAmount : balance;
-                    if (amount <= 0) return;
-                    addPayment(selected.id, amount, payMethod);
-                    setPayAmount(0);
-                    notify(
-                      `${formatMoney(amount)} received · ${paymentMethodLabels[payMethod]}`,
-                    );
-                  }}
-                >
-                  <p className="hotel-label">Record payment</p>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={payAmount || ""}
-                    placeholder={String(balance)}
-                    onChange={(e) => setPayAmount(Number(e.target.value))}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                  />
-                  <select
-                    value={payMethod}
-                    onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                  >
-                    <option value="gcash">GCash</option>
-                    <option value="maya">Maya</option>
-                    <option value="card">Card</option>
-                    <option value="cash">Cash</option>
-                    <option value="transfer">Bank transfer</option>
-                  </select>
-                  <button type="submit" className="hotel-btn hotel-btn-primary w-full">
-                    Take payment
-                  </button>
-                </form>
-              </div>
-            )}
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              <Link href={`/billing/${selected.id}`} className="hotel-btn hotel-btn-gold">
-                View receipt
-              </Link>
-              {selected.status === "open" && (
+            <div className="mt-4 space-y-2">
+              {selected.balance > 0 && openForm !== "pay" && (
                 <button
                   type="button"
-                  className="hotel-btn hotel-btn-secondary"
-                  onClick={() => {
-                    if (
-                      balance > 0 &&
-                      !window.confirm(
-                        `This bill still has ${formatMoney(balance)} unpaid. Close it anyway?`,
-                      )
-                    ) {
-                      return;
-                    }
-                    closeFolio(selected.id);
-                    notify(`Bill #${selected.id} closed`);
-                  }}
+                  className="staff-mode-action staff-mode-action-primary"
+                  onClick={() => setOpenForm("pay")}
                 >
-                  Close bill
+                  Take payment
+                </button>
+              )}
+              {selected.balance > 0 && openForm === "pay" && (
+                <div className="rounded-xl border border-border bg-cream p-3">
+                  <PaymentForm
+                    key={selected.balance}
+                    balance={selected.balance}
+                    submitLabel="Save payment"
+                    onPay={(amount, method) => {
+                      addPayment(selected.folio.id, amount, method);
+                      // Nothing more can be added once the guest has gone and paid.
+                      if (
+                        amount >= selected.balance &&
+                        selected.reservation.status === "checked_out"
+                      ) {
+                        closeFolio(selected.folio.id);
+                      }
+                      notify(
+                        `${formatMoney(amount)} received · ${paymentMethodLabels[method]}`,
+                      );
+                      setOpenForm(null);
+                    }}
+                  />
+                </div>
+              )}
+              {selected.folio.status === "open" && (
+                <button
+                  type="button"
+                  className="staff-mode-action staff-mode-action-secondary"
+                  onClick={() => setOpenForm(openForm === "charge" ? null : "charge")}
+                >
+                  {openForm === "charge" ? "Hide charges" : "Add charge"}
                 </button>
               )}
             </div>
-          </div>
+
+            {openForm === "charge" && selected.folio.status === "open" && (
+              <ChargeForm
+                onAdd={(description, amount) => {
+                  addCharge(selected.folio.id, description, amount, "other");
+                  notify(`Added ${formatMoney(amount)} to the bill`);
+                  setOpenForm(null);
+                }}
+              />
+            )}
+
+            <Link
+              href={`/billing/${selected.folio.id}`}
+              className="mt-2 flex min-h-11 items-center justify-center text-sm font-semibold text-gold underline"
+            >
+              View or print receipt
+            </Link>
+          </article>
         ) : (
-          <div className="hotel-card py-12 text-center">
-            <p className="font-display text-xl text-navy">Select a bill</p>
+          <div className="hotel-card hidden h-fit p-8 text-center lg:block">
+            <p className="text-lg font-bold text-navy">Pick a guest</p>
+            <p className="mt-1 text-sm text-muted">Their bill will open here.</p>
           </div>
         )}
       </div>

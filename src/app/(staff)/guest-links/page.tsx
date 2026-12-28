@@ -3,7 +3,7 @@ import { OperationsPageLayout } from "@/components/OperationsPageLayout";
 
 export default function GuestLinksPage() {
   return (
-    <OperationsPageLayout subtitle="Open or copy the page each guest sees in their room. Print it as a QR code and put it on the bedside table.">
+    <OperationsPageLayout subtitle="Send a guest the link to their room page. They can ask for help and see their bill.">
       <GuestLinksPanel />
     </OperationsPageLayout>
   );

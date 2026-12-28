@@ -3,7 +3,7 @@ import { ReservationsPanel } from "@/components/ReservationsPanel";
 
 export default function ReservationsPage() {
   return (
-    <OperationsPageLayout subtitle="Save guests who are arriving later. Walk-ins are faster on Front Desk.">
+    <OperationsPageLayout>
       <ReservationsPanel />
     </OperationsPageLayout>
   );

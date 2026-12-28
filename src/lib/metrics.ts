@@ -16,7 +16,7 @@ export interface HotelMetrics {
   revenueMtd: number;
   adr: number;
   revpar: number;
-  openFolioBalance: number;
+  unpaidBalance: number;
   pendingRequests: number;
   byRoomType: Array<{ name: string; occupied: number; total: number; revenue: number }>;
   bySource: Array<{ source: string; count: number; revenue: number }>;
@@ -84,9 +84,11 @@ export function computeMetrics(state: HotelState): HotelMetrics {
   const adr = Math.round(adrBase);
   const revpar = Math.round((adrBase * occupiedRooms) / Math.max(totalRooms, 1));
 
-  const openFolioBalance = folios
-    .filter((f) => f.status === "open")
-    .reduce((sum, f) => sum + folioBalance(f.id, charges, payments), 0);
+  // Same rule as the Bills page: money is owed until it is paid, open bill or not.
+  const unpaidBalance = folios.reduce(
+    (sum, f) => sum + Math.max(0, folioBalance(f.id, charges, payments)),
+    0,
+  );
 
   const byRoomType = roomTypes.map((type) => {
     const typeRooms = rooms.filter((r) => r.room_type_id === type.id);
@@ -132,7 +134,7 @@ export function computeMetrics(state: HotelState): HotelMetrics {
     revenueMtd,
     adr,
     revpar,
-    openFolioBalance,
+    unpaidBalance,
     pendingRequests: requests.filter((r) => r.status === "pending").length,
     byRoomType,
     bySource,

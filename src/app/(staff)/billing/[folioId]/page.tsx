@@ -42,7 +42,7 @@ export default function FolioReceiptPage({
           <div className="hotel-card p-8 text-center">
             <p className="font-display text-xl text-navy">Bill not found</p>
             <Link href="/billing" className="hotel-btn hotel-btn-secondary mt-4 inline-flex">
-              Back to billing
+              Back to bills
             </Link>
           </div>
         ) : (
@@ -83,7 +83,7 @@ export default function FolioReceiptPage({
               <div>
                 <dt className="hotel-label">Bill</dt>
                 <dd className="text-navy">
-                  #{folio.id} · {folio.status}
+                  #{folio.id} · {balance > 0 ? "To pay" : "Paid"}
                 </dd>
               </div>
             </dl>
@@ -136,7 +136,7 @@ export default function FolioReceiptPage({
 
             <div className="mt-6 flex justify-center print:hidden">
               <Link href="/billing" className="hotel-btn hotel-btn-secondary">
-                Back to billing
+                Back to bills
               </Link>
             </div>
           </article>

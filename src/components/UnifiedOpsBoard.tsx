@@ -9,14 +9,12 @@ import {
 } from "react";
 import Link from "next/link";
 
+import { ChargeForm, PaymentForm } from "@/components/BillForms";
 import { CheckInModal } from "@/components/CheckInModal";
+import { FilterTiles } from "@/components/FilterTiles";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
-import {
-  paymentMethodLabels,
-  requestTypeLabels,
-  roomStatusStyles,
-} from "@/lib/constants";
+import { requestTypeLabels, roomStatusStyles } from "@/lib/constants";
 import { formatDay, formatMoney, todayIso } from "@/lib/demo";
 import {
   folioBalance,
@@ -62,13 +60,6 @@ const filterTitles: Record<DeskFilter, string> = {
   reserved: "Reserved rooms",
 };
 
-const quickCharges: Array<[string, number]> = [
-  ["Extra towels", 150],
-  ["Late checkout", 500],
-  ["Minibar", 250],
-  ["Laundry", 300],
-];
-
 export function UnifiedOpsBoard() {
   const {
     state,
@@ -88,10 +79,6 @@ export function UnifiedOpsBoard() {
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
   const [showCheckIn, setShowCheckIn] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<"idle" | "pay">("idle");
-  const [payAmount, setPayAmount] = useState(0);
-  const [payMethod, setPayMethod] = useState<PaymentMethod>("gcash");
-  const [chargeDesc, setChargeDesc] = useState("Extra towels");
-  const [chargeAmount, setChargeAmount] = useState(150);
   const [showCharge, setShowCharge] = useState(false);
   const [isPanelClosing, setIsPanelClosing] = useState(false);
   const actionsPanelRef = useRef<HTMLElement | null>(null);
@@ -216,12 +203,9 @@ export function UnifiedOpsBoard() {
     clearRoomPanel();
   }
 
-  function handleTakePaymentThenCheckout() {
-    if (!selectedRoom || !activeFolio) return;
-    const amount = payAmount > 0 ? payAmount : balance;
-    if (amount > 0) {
-      addPayment(activeFolio.id, amount, payMethod);
-    }
+  function handleTakePaymentThenCheckout(amount: number, method: PaymentMethod) {
+    if (!activeFolio) return;
+    addPayment(activeFolio.id, amount, method);
     // A part payment leaves the bill open so the rest still shows as unpaid.
     finishCheckout(amount >= balance);
   }
@@ -241,33 +225,18 @@ export function UnifiedOpsBoard() {
   const { leaving, reserved } = roomsByFilter;
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-6 sm:py-5">
-      <div
-        role="group"
-        aria-label="Show rooms by status"
-        className={`grid grid-cols-4 gap-2 sm:gap-3 ${roomSelected ? "hidden lg:grid" : ""}`}
-      >
-        {statusTiles.map(({ filter: tileFilter, label, color }) => {
-          const isActive = !search && filter === tileFilter;
-          return (
-            <button
-              key={tileFilter}
-              type="button"
-              aria-pressed={isActive}
-              onClick={() => toggleFilter(tileFilter)}
-              className={`hotel-card min-w-0 px-1 py-2.5 text-center sm:py-4 ${
-                isActive ? "border-gold ring-2 ring-gold" : ""
-              }`}
-            >
-              <span className={`block text-2xl font-bold leading-none sm:text-3xl ${color}`}>
-                {roomsByFilter[tileFilter].length}
-              </span>
-              <span className="mt-1.5 block text-xs font-semibold text-navy sm:text-sm">
-                {label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <FilterTiles
+        className={roomSelected ? "hidden lg:grid" : ""}
+        label="Show rooms by status"
+        active={search ? null : filter}
+        onSelect={toggleFilter}
+        tiles={statusTiles.map(({ filter: key, label, color }) => ({
+          key,
+          label,
+          color,
+          count: roomsByFilter[key].length,
+        }))}
+      />
 
       {(leaving.length > 0 || reserved.length > 0 || pendingRequests.length > 0) && (
         <div
@@ -496,7 +465,7 @@ export function UnifiedOpsBoard() {
                       type="button"
                       className="staff-mode-action staff-mode-action-primary"
                       onClick={() => {
-                        setPayAmount(balance);
+                        setShowCharge(false);
                         setCheckoutStep("pay");
                       }}
                     >
@@ -595,60 +564,13 @@ export function UnifiedOpsBoard() {
               </div>
 
               {showCharge && activeFolio && (
-                <form
-                  className="hotel-animate-rise mt-4 space-y-2 rounded-xl border border-border bg-cream p-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (chargeAmount <= 0) return;
-                    addCharge(activeFolio.id, chargeDesc || "Charge", chargeAmount, "other");
-                    notify(`Added ${formatMoney(chargeAmount)} to the bill`);
+                <ChargeForm
+                  onAdd={(description, amount) => {
+                    addCharge(activeFolio.id, description, amount, "other");
+                    notify(`Added ${formatMoney(amount)} to the bill`);
                     setShowCharge(false);
                   }}
-                >
-                  <p className="hotel-label">Add to bill</p>
-                  <div className="flex flex-wrap gap-2">
-                    {quickCharges.map(([label, amt]) => (
-                      <button
-                        key={label}
-                        type="button"
-                        className={`hotel-btn text-xs ${
-                          chargeDesc === label ? "hotel-btn-gold" : "hotel-btn-secondary"
-                        }`}
-                        onClick={() => {
-                          setChargeDesc(label);
-                          setChargeAmount(amt);
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="hotel-label block" htmlFor="charge-desc">
-                    What is the charge for
-                  </label>
-                  <input
-                    id="charge-desc"
-                    value={chargeDesc}
-                    onChange={(e) => setChargeDesc(e.target.value)}
-                    className="hotel-input text-sm"
-                    placeholder="What for?"
-                  />
-                  <label className="hotel-label block" htmlFor="charge-amount">
-                    Amount in pesos
-                  </label>
-                  <input
-                    id="charge-amount"
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={chargeAmount}
-                    onChange={(e) => setChargeAmount(Number(e.target.value))}
-                    className="hotel-input text-sm"
-                  />
-                  <button type="submit" className="hotel-btn hotel-btn-primary w-full">
-                    Add {formatMoney(chargeAmount)}
-                  </button>
-                </form>
+                />
               )}
 
               {checkoutStep === "pay" && activeFolio && (
@@ -668,43 +590,11 @@ export function UnifiedOpsBoard() {
                     {formatMoney(balance)} to pay
                   </p>
                   {balance > 0 ? (
-                    <>
-                      <label className="hotel-label mb-1 block" htmlFor="pay-amount">
-                        Amount received
-                      </label>
-                      <input
-                        id="pay-amount"
-                        type="number"
-                        min={0}
-                        step={1}
-                        value={payAmount || ""}
-                        onChange={(e) => setPayAmount(Number(e.target.value))}
-                        className="hotel-input"
-                        placeholder="Amount received"
-                      />
-                      <label className="hotel-label mb-1 block" htmlFor="pay-method">
-                        Paid with
-                      </label>
-                      <select
-                        id="pay-method"
-                        value={payMethod}
-                        onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                        className="hotel-input"
-                      >
-                        {(Object.keys(paymentMethodLabels) as PaymentMethod[]).map((m) => (
-                          <option key={m} value={m}>
-                            {paymentMethodLabels[m]}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="staff-mode-action staff-mode-action-primary"
-                        onClick={handleTakePaymentThenCheckout}
-                      >
-                        Take payment & check out
-                      </button>
-                    </>
+                    <PaymentForm
+                      balance={balance}
+                      submitLabel="Take payment & check out"
+                      onPay={handleTakePaymentThenCheckout}
+                    />
                   ) : (
                     <button
                       type="button"

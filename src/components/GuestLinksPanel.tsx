@@ -1,36 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useState } from "react";
 import Link from "next/link";
 
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
-import { getRoomType } from "@/lib/metrics";
+import { getActiveReservation } from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
+import type { RoomRecord } from "@/lib/types";
 
 export function GuestLinksPanel() {
   const { state, hydrated } = useDemoStore();
   const { notify } = useToast();
-  const [origin, setOrigin] = useState("");
   const [query, setQuery] = useState("");
 
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
-
-  const rooms = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    if (!search) return state.rooms;
-    return state.rooms.filter((r) => r.room_number.toLowerCase().includes(search));
-  }, [state.rooms, query]);
-
   async function copyLink(roomNumber: string) {
-    const url = `${origin}/room/${roomNumber}`;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(`${window.location.origin}/room/${roomNumber}`);
       notify(`Link copied for Room ${roomNumber}`);
     } catch {
-      notify("Could not copy. Long-press the link to copy it.", { tone: "error" });
+      notify("Could not copy. Tap Open, then copy the address.", { tone: "error" });
     }
   }
 
@@ -38,62 +27,74 @@ export function GuestLinksPanel() {
     return <PanelSkeleton label="Loading rooms" />;
   }
 
+  const search = query.trim().toLowerCase();
+  const guestIn = (room: RoomRecord) =>
+    room.status === "occupied"
+      ? getActiveReservation(room.id, state.reservations)?.guest_name
+      : undefined;
+  const matches = state.rooms.filter(
+    (room) =>
+      room.room_number.toLowerCase().includes(search) ||
+      (guestIn(room) ?? "").toLowerCase().includes(search),
+  );
+  const groups = [
+    { title: "Rooms with guests", rooms: matches.filter((r) => guestIn(r)) },
+    { title: "Empty rooms", rooms: matches.filter((r) => !guestIn(r)) },
+  ].filter((group) => group.rooms.length > 0);
+
   return (
-    <section className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-6 sm:py-5">
+    <section className="mx-auto w-full max-w-3xl px-3 py-3 sm:px-6 sm:py-5">
       <label htmlFor="guest-link-search" className="sr-only">
-        Search room number
+        Search room or guest name
       </label>
       <input
         id="guest-link-search"
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search room number…"
-        className="hotel-input mb-4"
+        placeholder="Search room or guest name"
+        className="hotel-input"
       />
 
-      <div
-        style={{ "--stagger-step": "18ms" } as CSSProperties}
-        className="hotel-stagger grid gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3"
-      >
-        {rooms.map((room, index) => {
-          const type = getRoomType(room, state.roomTypes);
-          return (
-            <article
-              key={room.id}
-              style={{ "--i": index } as CSSProperties}
-              className="hotel-card flex items-center justify-between gap-3 p-3 sm:p-4"
-            >
-              <div className="min-w-0">
-                <p className="hotel-label truncate text-muted">{type?.name ?? "Room"}</p>
-                <p className="font-display text-2xl font-semibold text-navy">
-                  {room.room_number}
+      {groups.map((group) => (
+        <div key={group.title} className="mt-4">
+          <h2 className="text-lg font-bold leading-tight text-navy">{group.title}</h2>
+          <ul className="hotel-card mt-2 divide-y divide-border">
+            {group.rooms.map((room) => (
+              <li key={room.id} className="flex items-center gap-2 px-3.5 py-2">
+                <p className="min-w-0 flex-1">
+                  <span className="block font-bold tabular-nums text-navy">
+                    Room {room.room_number}
+                  </span>
+                  {guestIn(room) && (
+                    <span className="block truncate text-sm text-muted">{guestIn(room)}</span>
+                  )}
                 </p>
-              </div>
-              <div className="flex shrink-0 flex-col gap-1.5">
                 <Link
                   href={`/room/${room.room_number}`}
-                  className="hotel-btn hotel-btn-secondary text-xs"
+                  aria-label={`Open guest page for Room ${room.room_number}`}
+                  className="hotel-btn hotel-btn-secondary min-h-11 shrink-0"
                 >
                   Open
                 </Link>
                 <button
                   type="button"
+                  aria-label={`Copy link for Room ${room.room_number}`}
                   onClick={() => copyLink(room.room_number)}
-                  className="hotel-btn hotel-btn-secondary text-xs"
+                  className="hotel-btn hotel-btn-gold min-h-11 shrink-0"
                 >
                   Copy link
                 </button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-
-      {rooms.length === 0 && (
-        <div className="hotel-card py-12 text-center">
-          <p className="font-display text-xl text-navy">No room matches that number</p>
+              </li>
+            ))}
+          </ul>
         </div>
+      ))}
+
+      {groups.length === 0 && (
+        <p className="hotel-card mt-4 px-4 py-8 text-center text-muted">
+          No room or guest matches that.
+        </p>
       )}
     </section>
   );

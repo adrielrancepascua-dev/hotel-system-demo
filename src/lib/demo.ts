@@ -74,6 +74,16 @@ export function formatDay(isoDate: string): string {
   });
 }
 
+/** "5 min ago", "2 hours ago", then a plain date. */
+export function timeAgo(isoTime: string): string {
+  const minutes = Math.floor((Date.now() - new Date(isoTime).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  return new Date(isoTime).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 function isoDaysFromNow(days: number): string {
   const d = new Date();
   d.setHours(12, 0, 0, 0);
@@ -270,6 +280,28 @@ function buildOccupiedReservations(rooms: RoomRecord[]): {
     });
   }
 
+  const upcoming = [
+    { room: "114", name: "Grace Aquino", suffix: "175550123", arrives: 0, nights: 2, source: "phone" },
+    { room: "117", name: "Marco Reyes", suffix: "185550147", arrives: 1, nights: 3, source: "ota" },
+  ] as const;
+  for (const booking of upcoming) {
+    const room = rooms.find((r) => r.room_number === booking.room);
+    if (!room) continue;
+    reservations.push({
+      id: reservations.length + 1,
+      room_id: room.id,
+      guest_name: booking.name,
+      email: "",
+      phone: phMobile(booking.suffix),
+      check_in_date: isoDaysFromNow(booking.arrives),
+      check_out_date: isoDaysFromNow(booking.arrives + booking.nights),
+      source: booking.source,
+      status: "booked",
+      nightly_rate: ROOM_TYPES.find((t) => t.id === room.room_type_id)!.base_rate,
+      created_at: new Date(Date.now() - 86400 * 1000).toISOString(),
+    });
+  }
+
   return { reservations, folios, charges, payments };
 }
 
@@ -281,7 +313,7 @@ export function buildInitialHotelState(): HotelState {
     room_id: room.id,
     from_status: "cleaning",
     to_status: room.status,
-    staff_id: 3,
+    staff_id: 1,
     at: new Date(Date.now() - idx * 45 * 60 * 1000).toISOString(),
   }));
 

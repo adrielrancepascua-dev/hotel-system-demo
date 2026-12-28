@@ -1,259 +1,276 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useState } from "react";
 import Link from "next/link";
 
 import { CheckInModal } from "@/components/CheckInModal";
+import { FilterTiles } from "@/components/FilterTiles";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
 import { useToast } from "@/components/Toast";
 import { reservationSourceLabels, reservationStatusLabels } from "@/lib/constants";
-import { formatDay, formatMoney } from "@/lib/demo";
-import { folioBalance, getFolioForReservation, getRoomType } from "@/lib/metrics";
+import { formatDay, formatMoney, nightsForStay, todayIso } from "@/lib/demo";
+import {
+  folioBalance,
+  getBookedReservation,
+  getFolioForReservation,
+  getRoomType,
+} from "@/lib/metrics";
 import { useDemoStore } from "@/lib/store/DemoStore";
-import type { ReservationStatus } from "@/lib/types";
+import type { ReservationRecord } from "@/lib/types";
 
-const statusFilters: Array<{ key: ReservationStatus | "all"; label: string }> = [
-  { key: "all", label: "All" },
-  { key: "booked", label: "Booked" },
-  { key: "checked_in", label: "Staying now" },
-  { key: "checked_out", label: "Checked out" },
-  { key: "cancelled", label: "Cancelled" },
-];
+type BookingFilter = "arriving" | "staying" | "past";
+
+const filterTitles: Record<BookingFilter, string> = {
+  arriving: "Arriving guests",
+  staying: "Staying now",
+  past: "Past guests",
+};
+
+const emptyText: Record<BookingFilter, string> = {
+  arriving: "No one is booked yet. Tap New booking to add a guest.",
+  staying: "No guests are staying right now.",
+  past: "No past guests yet.",
+};
 
 export function ReservationsPanel() {
   const { state, hydrated, activateBookedReservation, cancelReservation } = useDemoStore();
   const { notify } = useToast();
-  const [filter, setFilter] = useState<ReservationStatus | "all">("all");
+  const [filter, setFilter] = useState<BookingFilter>("arriving");
   const [query, setQuery] = useState("");
   const [pickingRoom, setPickingRoom] = useState(false);
   const [bookingRoomId, setBookingRoomId] = useState<number | null>(null);
-
-  const readyRooms = state.rooms.filter(
-    (r) =>
-      r.status === "ready" &&
-      !state.reservations.some((res) => res.room_id === r.id && res.status === "booked"),
-  );
-  const bookingRoom = state.rooms.find((r) => r.id === bookingRoomId);
-  const bookingType = bookingRoom ? getRoomType(bookingRoom, state.roomTypes) : undefined;
-
-  const reservations = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    const list = state.reservations.filter((r) => {
-      if (filter !== "all" && r.status !== filter) return false;
-      if (!search) return true;
-      const room = state.rooms.find((x) => x.id === r.room_id);
-      return (
-        r.guest_name.toLowerCase().includes(search) ||
-        (room?.room_number ?? "").toLowerCase().includes(search)
-      );
-    });
-    return [...list].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-    );
-  }, [state.reservations, state.rooms, filter, query]);
 
   if (!hydrated) {
     return <PanelSkeleton label="Loading bookings" />;
   }
 
-  return (
-    <section className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-6 sm:py-5">
-      <div className="mb-4 flex flex-col gap-3 sm:mb-5">
-        <label htmlFor="booking-search" className="sr-only">
-          Search guest name or room number
-        </label>
-        <input
-          id="booking-search"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search guest name or room number…"
-          className="hotel-input"
-        />
+  const today = todayIso();
+  const freeRooms = state.rooms.filter(
+    (r) => r.status === "ready" && !getBookedReservation(r.id, state.reservations),
+  );
+  const bookingRoom = state.rooms.find((r) => r.id === bookingRoomId);
+  const bookingType = bookingRoom ? getRoomType(bookingRoom, state.roomTypes) : undefined;
 
-        <div
-          role="group"
-          aria-label="Filter bookings"
-          className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden"
-        >
-          {statusFilters.map((item) => (
+  const groups: Record<BookingFilter, ReservationRecord[]> = {
+    arriving: state.reservations
+      .filter((r) => r.status === "booked")
+      .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date)),
+    staying: state.reservations
+      .filter((r) => r.status === "checked_in")
+      .sort((a, b) => a.check_out_date.localeCompare(b.check_out_date)),
+    past: state.reservations
+      .filter((r) => r.status === "checked_out" || r.status === "cancelled")
+      .sort((a, b) => b.check_out_date.localeCompare(a.check_out_date)),
+  };
+
+  // Searching looks through every booking, whichever group is open.
+  const search = query.trim().toLowerCase();
+  const roomFor = (r: ReservationRecord) => state.rooms.find((x) => x.id === r.room_id);
+  const visible = search
+    ? [...groups.arriving, ...groups.staying, ...groups.past].filter(
+        (r) =>
+          r.guest_name.toLowerCase().includes(search) ||
+          (roomFor(r)?.room_number ?? "").toLowerCase().includes(search),
+      )
+    : groups[filter];
+
+  function renderArriving(reservation: ReservationRecord) {
+    const room = roomFor(reservation);
+    const nights = nightsForStay(reservation.check_in_date, reservation.check_out_date);
+    return (
+      <li key={reservation.id} className="p-4">
+        <p className="text-lg font-semibold text-navy">{reservation.guest_name}</p>
+        <p className="text-sm text-navy">
+          Room {room?.room_number ?? "?"} · Arrives{" "}
+          {reservation.check_in_date === today
+            ? "today"
+            : formatDay(reservation.check_in_date)}
+        </p>
+        <p className="text-sm text-muted">
+          {nights} night{nights === 1 ? "" : "s"},{" "}
+          {formatMoney(nights * reservation.nightly_rate)} ·{" "}
+          {reservationSourceLabels[reservation.source]}
+        </p>
+        {reservation.phone && <p className="text-sm text-muted">{reservation.phone}</p>}
+        <div className="mt-3 flex gap-2">
+          {room?.status === "ready" ? (
             <button
-              key={item.key}
               type="button"
-              aria-pressed={filter === item.key}
-              onClick={() => setFilter(item.key)}
-              className={`hotel-btn shrink-0 px-3 text-xs sm:px-5 sm:text-sm ${
-                filter === item.key ? "hotel-btn-gold" : "hotel-btn-secondary"
-              }`}
+              className="hotel-btn hotel-btn-gold min-h-11 flex-1"
+              onClick={() => {
+                const ok = activateBookedReservation(reservation.id);
+                notify(
+                  ok
+                    ? `${reservation.guest_name} checked in · Room ${room.room_number}`
+                    : "Could not check in. The room must be Available.",
+                  { tone: ok ? "success" : "error" },
+                );
+              }}
             >
-              {item.label}
+              Check in
             </button>
-          ))}
-        </div>
-
-        <div className="hotel-card hotel-card-accent p-3.5 sm:p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="hotel-label text-gold">New booking</p>
-              <p className="mt-1 text-sm text-muted">
-                For guests arriving later. Pick a free room, then type the guest name.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="hotel-btn hotel-btn-primary shrink-0"
-              onClick={() => setPickingRoom((v) => !v)}
-              disabled={readyRooms.length === 0}
-            >
-              {pickingRoom ? "Hide rooms" : "Pick a free room"}
-            </button>
-          </div>
-
-          {readyRooms.length === 0 && (
-            <p className="mt-3 text-sm text-muted">
-              No free rooms right now. Mark a room as clean on Front Desk first.
+          ) : (
+            <p className="flex flex-1 items-center text-sm font-semibold text-navy">
+              Room is not ready yet
             </p>
           )}
+          <button
+            type="button"
+            className="hotel-btn hotel-btn-secondary min-h-11"
+            onClick={() => {
+              if (!window.confirm(`Cancel the booking for ${reservation.guest_name}?`)) {
+                return;
+              }
+              cancelReservation(reservation.id);
+              notify(`Booking cancelled · ${reservation.guest_name}`);
+            }}
+          >
+            Cancel booking
+          </button>
+        </div>
+      </li>
+    );
+  }
 
-          {readyRooms.length > 0 && (
-            <div
-              className="hotel-collapse"
-              data-open={pickingRoom}
-              inert={!pickingRoom}
-            >
-              <div>
-                <div
-                  style={{ "--stagger-step": "30ms" } as CSSProperties}
-                  className="hotel-stagger mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4"
-                >
-                  {readyRooms.map((room, index) => {
-                    const type = getRoomType(room, state.roomTypes);
-                    return (
-                      <button
-                        key={room.id}
-                        type="button"
-                        style={{ "--i": index } as CSSProperties}
-                        className="rounded-md border border-border bg-surface px-3 py-3 text-left transition-[border-color,background-color] duration-150 [@media(hover:hover)]:hover:border-gold/60 [@media(hover:hover)]:hover:bg-cream"
-                        onClick={() => {
-                          setBookingRoomId(room.id);
-                          setPickingRoom(false);
-                        }}
-                      >
-                        <p className="hotel-label truncate text-muted">
-                          {type?.name ?? "Room"}
-                        </p>
-                        <p className="font-display text-2xl font-semibold text-navy">
-                          {room.room_number}
-                        </p>
-                        <p className="mt-1 text-xs text-muted">
-                          {formatMoney(type?.base_rate ?? 0)}/night
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+  function renderStay(reservation: ReservationRecord) {
+    const folio = getFolioForReservation(reservation.id, state.folios);
+    const balance = folio ? folioBalance(folio.id, state.charges, state.payments) : 0;
+    const content = (
+      <>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold">{reservation.guest_name}</span>
+          <span className="block text-sm text-muted">
+            Room {roomFor(reservation)?.room_number ?? "?"} ·{" "}
+            {reservation.status === "checked_in"
+              ? `Leaves ${
+                  reservation.check_out_date <= today
+                    ? "today"
+                    : formatDay(reservation.check_out_date)
+                }`
+              : reservationStatusLabels[reservation.status]}
+          </span>
+        </span>
+        {folio && (
+          <span className="shrink-0 text-sm font-semibold">
+            {balance > 0 ? `${formatMoney(balance)} to pay` : "Paid"}
+          </span>
+        )}
+      </>
+    );
+    return (
+      <li key={reservation.id}>
+        {folio ? (
+          <Link href={`/billing/${folio.id}`} className="hotel-row">
+            {content}
+          </Link>
+        ) : (
+          <div className="flex min-h-12 items-center px-3.5 py-2 text-navy">{content}</div>
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <section className="mx-auto w-full max-w-3xl px-3 py-3 sm:px-6 sm:py-5">
+      <button
+        type="button"
+        aria-expanded={pickingRoom}
+        className={`staff-mode-action ${
+          pickingRoom ? "staff-mode-action-secondary" : "staff-mode-action-primary"
+        }`}
+        onClick={() => setPickingRoom((v) => !v)}
+      >
+        {pickingRoom ? "Close" : "New booking"}
+      </button>
+
+      {pickingRoom && (
+        <div className="hotel-card hotel-animate-rise mt-2 p-3.5">
+          <h2 className="font-semibold text-navy">
+            {freeRooms.length > 0 ? "Which room?" : "No free rooms right now"}
+          </h2>
+          {freeRooms.length === 0 && (
+            <p className="mt-1 text-sm text-muted">
+              Mark a room as clean on Front Desk first.
+            </p>
           )}
-        </div>
-      </div>
-
-      {reservations.length === 0 ? (
-        <div className="hotel-card py-12 text-center">
-          <p className="font-display text-xl text-navy">Nothing here yet</p>
-          <p className="mt-2 text-sm text-muted">
-            {query
-              ? "No booking matches that name or room."
-              : "Tap “Pick a free room” above, or check guests in on Front Desk."}
-          </p>
-        </div>
-      ) : (
-        <div
-          style={{ "--stagger-step": "20ms" } as CSSProperties}
-          className="hotel-stagger grid gap-3 sm:gap-4 md:grid-cols-2"
-        >
-          {reservations.map((reservation, index) => {
-            const room = state.rooms.find((r) => r.id === reservation.room_id);
-            const folio = getFolioForReservation(reservation.id, state.folios);
-            const balance = folio
-              ? folioBalance(folio.id, state.charges, state.payments)
-              : null;
-
-            return (
-              <article
-                key={reservation.id}
-                style={{ "--i": index } as CSSProperties}
-                className="hotel-card hotel-card-accent p-4 sm:p-5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="hotel-label text-gold">
-                      Room {room?.room_number ?? "?"} ·{" "}
-                      {reservationSourceLabels[reservation.source]}
-                    </p>
-                    <h3 className="font-display mt-1 truncate text-xl font-semibold text-navy">
-                      {reservation.guest_name}
-                    </h3>
-                  </div>
-                  <span className="staff-mode-badge shrink-0 rounded-full border border-border bg-cream px-2.5 py-1 text-navy">
-                    {reservationStatusLabels[reservation.status]}
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {freeRooms.map((room) => {
+              const type = getRoomType(room, state.roomTypes);
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-left"
+                  onClick={() => {
+                    setBookingRoomId(room.id);
+                    setPickingRoom(false);
+                  }}
+                >
+                  <span className="block text-xl font-bold tabular-nums text-navy">
+                    {room.room_number}
                   </span>
-                </div>
-                <p className="mt-3 text-sm text-muted">
-                  {formatDay(reservation.check_in_date)} → {formatDay(reservation.check_out_date)}
-                </p>
-                <p className="mt-1 truncate text-sm text-muted">
-                  {formatMoney(reservation.nightly_rate)}/night
-                  {reservation.phone ? ` · ${reservation.phone}` : ""}
-                </p>
-                {folio && balance != null && (
-                  <p className="mt-2 text-sm font-medium text-navy">
-                    Bill #{folio.id}: {formatMoney(balance)} due ·{" "}
-                    <Link href={`/billing/${folio.id}`} className="text-gold underline">
-                      View
-                    </Link>
-                  </p>
-                )}
-                {reservation.status === "booked" && room?.status === "ready" && (
-                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                    <button
-                      type="button"
-                      className="hotel-btn hotel-btn-primary w-full sm:w-auto"
-                      onClick={() => {
-                        const ok = activateBookedReservation(reservation.id);
-                        notify(
-                          ok
-                            ? `${reservation.guest_name} checked in · Room ${room.room_number}`
-                            : "Could not check in. The room must be Available.",
-                          { tone: ok ? "success" : "error" },
-                        );
-                      }}
-                    >
-                      Check in now
-                    </button>
-                    <button
-                      type="button"
-                      className="hotel-btn hotel-btn-secondary w-full sm:w-auto"
-                      onClick={() => {
-                        if (
-                          !window.confirm(
-                            `Cancel the booking for ${reservation.guest_name}?`,
-                          )
-                        ) {
-                          return;
-                        }
-                        cancelReservation(reservation.id);
-                        notify(`Booking cancelled · ${reservation.guest_name}`);
-                      }}
-                    >
-                      Cancel booking
-                    </button>
-                  </div>
-                )}
-              </article>
-            );
-          })}
+                  <span className="block text-sm text-muted">
+                    {type?.name ?? "Room"}, {formatMoney(type?.base_rate ?? 0)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+      )}
+
+      <FilterTiles
+        className="mt-3"
+        label="Show bookings"
+        active={search ? null : filter}
+        onSelect={(next) => {
+          setQuery("");
+          setFilter(next);
+        }}
+        tiles={[
+          {
+            key: "arriving",
+            label: "Arriving",
+            count: groups.arriving.length,
+            color: "text-sky-700 dark:text-sky-400",
+          },
+          {
+            key: "staying",
+            label: "Staying now",
+            count: groups.staying.length,
+            color: "text-rose-700 dark:text-rose-400",
+          },
+          { key: "past", label: "Past", count: groups.past.length },
+        ]}
+      />
+
+      <h2 className="mt-4 text-lg font-bold leading-tight text-navy">
+        {search ? "Search results" : filterTitles[filter]}
+      </h2>
+      <label htmlFor="booking-search" className="sr-only">
+        Search room or guest name
+      </label>
+      <input
+        id="booking-search"
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search room or guest name"
+        className="hotel-input mt-2"
+      />
+
+      {visible.length === 0 ? (
+        <p className="hotel-card mt-3 px-4 py-8 text-center text-muted">
+          {search ? "No booking matches that name or room." : emptyText[filter]}
+        </p>
+      ) : (
+        <ul className="hotel-card mt-3 divide-y divide-border overflow-hidden">
+          {visible.map((reservation) =>
+            reservation.status === "booked"
+              ? renderArriving(reservation)
+              : renderStay(reservation),
+          )}
+        </ul>
       )}
 
       {bookingRoom && bookingType && (
@@ -263,7 +280,11 @@ export function ReservationsPanel() {
           roomNumber={bookingRoom.room_number}
           defaultRate={bookingType.base_rate}
           onClose={() => setBookingRoomId(null)}
-          onSuccess={() => notify(`Booking saved · Room ${bookingRoom.room_number}`)}
+          onSuccess={() => {
+            setQuery("");
+            setFilter("arriving");
+            notify(`Booking saved · Room ${bookingRoom.room_number}`);
+          }}
         />
       )}
     </section>

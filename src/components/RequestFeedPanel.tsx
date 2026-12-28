@@ -1,139 +1,111 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useState } from "react";
 
-import { useToast } from "@/components/Toast";
 import { PanelSkeleton } from "@/components/PanelSkeleton";
-import {
-  requestStatusLabels,
-  requestStatusStyles,
-  requestTypeLabels,
-} from "@/lib/constants";
+import { useToast } from "@/components/Toast";
+import { requestTypeLabels } from "@/lib/constants";
+import { timeAgo } from "@/lib/demo";
 import { useDemoStore } from "@/lib/store/DemoStore";
+import type { RequestRecord } from "@/lib/types";
 
 export function RequestFeedPanel() {
   const { state, hydrated, completeRequest } = useDemoStore();
   const { notify } = useToast();
-  const [showDone, setShowDone] = useState(true);
-
-  const requests = useMemo(
-    () =>
-      [...state.requests].sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-      ),
-    [state.requests],
-  );
-
-  const pendingCount = requests.filter((r) => r.status === "pending").length;
-  const visible = showDone ? requests : requests.filter((r) => r.status === "pending");
+  const [showDone, setShowDone] = useState(false);
 
   if (!hydrated) {
     return <PanelSkeleton label="Loading requests" />;
   }
 
-  return (
-    <section className="mx-auto w-full max-w-5xl px-3 py-3 sm:px-6 sm:py-5">
-      <div className="mb-4 flex items-stretch gap-2 sm:mb-5 sm:gap-4">
-        <div className="hotel-stat hotel-card-accent flex-1">
-          <p className="hotel-label">Waiting</p>
-          <p className="hotel-stat-value mt-1 text-gold">{pendingCount}</p>
-        </div>
-        <div className="hotel-stat hotel-card-accent flex-1">
-          <p className="hotel-label">All requests</p>
-          <p className="hotel-stat-value mt-1">{requests.length}</p>
-        </div>
-      </div>
+  // Longest wait first: that guest should be helped next.
+  const waiting = state.requests
+    .filter((r) => r.status === "pending")
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const done = state.requests
+    .filter((r) => r.status === "completed")
+    .sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
 
-      <div className="mb-4 flex gap-2">
-        <button
-          type="button"
-          aria-pressed={!showDone}
-          onClick={() => setShowDone(false)}
-          className={`hotel-btn ${!showDone ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
-        >
-          Waiting only
-        </button>
-        <button
-          type="button"
-          aria-pressed={showDone}
-          onClick={() => setShowDone(true)}
-          className={`hotel-btn ${showDone ? "hotel-btn-gold" : "hotel-btn-secondary"}`}
-        >
-          Show all
-        </button>
-      </div>
-
-      {visible.length === 0 ? (
-        <div className="hotel-card py-12 text-center">
-          <p className="font-display text-xl text-navy">All clear</p>
-          <p className="mt-2 text-sm text-muted">Nothing waiting right now.</p>
-        </div>
-      ) : (
-        <div
-          style={{ "--stagger-step": "20ms" } as CSSProperties}
-          className="hotel-stagger grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2"
-        >
-          {visible.map((request, index) => {
-            const staff = state.staff.find((s) => s.id === request.completed_by_staff_id);
-            return (
-              <article
-                key={request.id}
-                style={{ "--i": index } as CSSProperties}
-                className={`hotel-card hotel-card-accent staff-mode-card p-4 sm:p-5 ${
-                  request.status === "pending" ? "border-gold/30" : "opacity-80"
+  function renderRequest(request: RequestRecord) {
+    const isWaiting = request.status === "pending";
+    const helper = state.staff.find((s) => s.id === request.completed_by_staff_id);
+    return (
+      <li key={request.id} className="flex items-center gap-3 p-4">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-navy">
+            Room {request.room_number}: {requestTypeLabels[request.request_type]}
+          </p>
+          {request.notes && <p className="text-sm text-navy">{request.notes}</p>}
+          <p className="text-sm text-muted">
+            {isWaiting
+              ? `Asked ${timeAgo(request.created_at)}`
+              : `Done ${timeAgo(request.completed_at ?? request.created_at)}${
+                  helper ? ` by ${helper.name}` : ""
                 }`}
-              >
-                <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                  <div className="min-w-0">
-                    <p className="hotel-label text-gold">Room {request.room_number}</p>
-                    <p className="font-display mt-1 text-lg font-semibold text-navy">
-                      {requestTypeLabels[request.request_type]}
-                    </p>
-                    <p className="mt-1 text-sm text-muted">
-                      {new Date(request.created_at).toLocaleString("en-PH")}
-                    </p>
-                    {request.notes && (
-                      <p className="mt-2 text-sm text-navy">{request.notes}</p>
-                    )}
-                    {request.photo_url && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={request.photo_url}
-                        alt={`Photo from room ${request.room_number}`}
-                        className="mt-3 max-h-40 rounded-lg border border-border object-cover"
-                      />
-                    )}
-                    {request.status === "completed" && staff && (
-                      <p className="mt-2 text-xs text-muted">Handled by {staff.name}</p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 md:flex-col md:items-end">
-                    <span
-                      className={`staff-mode-badge rounded-full px-3 py-1 ${requestStatusStyles[request.status]}`}
-                    >
-                      {requestStatusLabels[request.status]}
-                    </span>
-                    {request.status === "pending" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          completeRequest(request.id);
-                          notify(
-                            `Done: ${requestTypeLabels[request.request_type]} · Rm ${request.room_number}`,
-                          );
-                        }}
-                        className="hotel-btn hotel-btn-primary min-h-11 px-4 text-sm"
-                      >
-                        Mark done
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+          </p>
+          {request.photo_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={request.photo_url}
+              alt={`Photo from room ${request.room_number}`}
+              className="mt-2 max-h-40 rounded-lg border border-border object-cover"
+            />
+          )}
         </div>
+        {isWaiting && (
+          <button
+            type="button"
+            aria-label={`Mark done: Room ${request.room_number}, ${requestTypeLabels[request.request_type]}`}
+            onClick={() => {
+              completeRequest(request.id);
+              notify(
+                `Done: ${requestTypeLabels[request.request_type]} · Room ${request.room_number}`,
+              );
+            }}
+            className="hotel-btn hotel-btn-gold min-h-11 shrink-0"
+          >
+            Done
+          </button>
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <section className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-6 sm:py-5">
+      <h2 className="text-lg font-bold leading-tight text-navy">
+        {waiting.length === 0
+          ? "No one is waiting"
+          : `${waiting.length} guest${waiting.length === 1 ? "" : "s"} waiting`}
+      </h2>
+      <p className="text-sm text-muted">
+        {waiting.length === 0
+          ? "New requests from guests will show here."
+          : "Tap Done when you have helped them."}
+      </p>
+
+      {waiting.length > 0 && (
+        <ul className="hotel-card mt-3 divide-y divide-border">
+          {waiting.map(renderRequest)}
+        </ul>
+      )}
+
+      {done.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={showDone}
+            onClick={() => setShowDone((v) => !v)}
+            className="staff-mode-action staff-mode-action-secondary mt-4"
+          >
+            {showDone ? "Hide finished requests" : `Show finished requests (${done.length})`}
+          </button>
+          {showDone && (
+            <ul className="hotel-card mt-3 divide-y divide-border">
+              {done.map(renderRequest)}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );

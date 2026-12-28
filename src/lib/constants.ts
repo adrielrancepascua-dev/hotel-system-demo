@@ -1,5 +1,4 @@
 import type {
-  RequestStatus,
   RequestType,
   ReservationStatus,
   RoomStatus,
@@ -60,11 +59,6 @@ export const reservationStatusLabels: Record<ReservationStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export const requestStatusLabels: Record<RequestStatus, string> = {
-  pending: "Waiting",
-  completed: "Done",
-};
-
 export const requestTypeLabels: Record<RequestType, string> = {
   towels: "Extra towels",
   housekeeping: "Room tidy-up",
@@ -72,13 +66,6 @@ export const requestTypeLabels: Record<RequestType, string> = {
   food: "Food order",
   hotel_services: "Hotel info",
   digital_checkout: "Checkout request",
-};
-
-export const requestStatusStyles: Record<RequestStatus, string> = {
-  pending:
-    "bg-amber-100/80 text-amber-900 border border-amber-300/60 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-700/50",
-  completed:
-    "bg-emerald-100/80 text-emerald-900 border border-emerald-300/60 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-700/50",
 };
 
 export const reservationSourceLabels = {
